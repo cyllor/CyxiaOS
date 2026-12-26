@@ -5,7 +5,8 @@ use cyxia_prototype::domains::{
         BusinessReceipt, CompletionReceipt, CompletionSupply, CpuLayout, ExecutionStop, RunState,
         Scheduler, ThreadSpec,
         compute_result_v040::{
-            Caller, Eligibility, SchedulerWaits, TerminalRef, WaitRef, WakeOutcome,
+            Caller, Eligibility, RetainedWakeBatch, SchedulerWaits, TerminalRef, WaitRef,
+            WakeOutcome,
         },
     },
 };
@@ -54,6 +55,49 @@ fn setup() -> (Scheduler, SchedulerWaits) {
 }
 
 #[test]
+fn wake_batch_rejects_overflow_and_aliases_without_a_partial_publish() {
+    let (mut s, _) = setup();
+    s.set_runnable(WORKER, false, 2).unwrap();
+    let mut batch = RetainedWakeBatch::default();
+    assert!(batch.is_empty());
+    assert_eq!(
+        batch.retain(ObjectKey { id: 0, ..WORKER }),
+        Err(Error::Format)
+    );
+    for offset in 0u64..8 {
+        let worker = ObjectKey {
+            id: WORKER.id + offset,
+            ..WORKER
+        };
+        assert_eq!(batch.retain(worker), Ok(1 << offset));
+    }
+    assert_eq!(batch.retain(WORKER), Ok(1));
+    assert_eq!(
+        batch.retain(ObjectKey {
+            generation: 5,
+            ..WORKER
+        }),
+        Err(Error::Stale)
+    );
+    assert_eq!(
+        batch.retain(ObjectKey {
+            id: WORKER.id + 8,
+            ..WORKER
+        }),
+        Err(Error::Capacity)
+    );
+    assert_eq!(batch.publish(&mut s, GROUP, 3), Err(Error::Stale));
+    let mut batch = RetainedWakeBatch::default();
+    batch.retain(WORKER).unwrap();
+    let foreign = ObjectKey {
+        generation: 9,
+        ..GROUP
+    };
+    assert_eq!(batch.publish(&mut s, foreign, 4), Err(Error::Auth));
+    assert_eq!(s.group_threads(GROUP).unwrap(), (1, 0));
+}
+
+#[test]
 fn terminal_before_during_or_after_park_has_one_effect() {
     for order in 0..3 {
         let (mut s, mut waits) = setup();
@@ -94,6 +138,9 @@ fn terminal_before_during_or_after_park_has_one_effect() {
             );
         }
         assert_eq!(waits.commit(&mut s, ACTOR, token, 11), Err(Error::Busy));
+        let mut batch = RetainedWakeBatch::default();
+        assert_eq!(batch.retain(WORKER), Ok(1));
+        assert_eq!(batch.publish(&mut s, GROUP, 11), Ok(0));
         assert_eq!(s.group_threads(GROUP).unwrap(), (1, 0));
         supply
             .settle_completion(

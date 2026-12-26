@@ -674,6 +674,32 @@ mod spawned {
     }
 
     #[test]
+    fn historical_created_receipt_cannot_bind_reopen_or_release_a_worker() {
+        for bound in [false, true] {
+            let (mut s, mut spawn, mut owner, grant, requests) = setup();
+            if bound {
+                owner
+                    .activate_spawned_cpu_graph(&s, &spawn, grant, &requests, adopt)
+                    .unwrap();
+            }
+            spawn.exited(key(101)).unwrap();
+            assert_eq!(spawn.query(key(33), 1), Ok(SpawnState::Created(key(101))));
+            assert_eq!(
+                owner.activate_spawned_cpu_graph(&s, &spawn, grant, &requests, |_, _, _| panic!()),
+                Err(Error::Stale)
+            );
+            if bound {
+                assert_eq!(
+                    owner.close_spawned_cpu_graph(&mut s, &mut spawn, grant, 2, |_| panic!()),
+                    Err(Error::Stale)
+                );
+            }
+            assert_eq!(spawn.stats().live, 1);
+            assert_eq!(s.group_threads(grant.group).unwrap(), (2, 0));
+        }
+    }
+
+    #[test]
     fn cancelled_queued_and_unissued_children_return_only_their_own_slots() {
         let (mut s, mut spawn, mut owner, grant, requests) = setup();
         owner

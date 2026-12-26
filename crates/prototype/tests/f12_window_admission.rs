@@ -1112,3 +1112,311 @@ fn shared_lower_bound_returns_only_unused_service_on_proven_cancellation() {
     assert_eq!(window_state(&s), (0, 8, 8, 0, 0, 10));
     s.admit(task(2, 2), ALL, 0).unwrap();
 }
+
+const CONTROL_ONLY: CpuLayout = CpuLayout {
+    business_mask: 0b1110,
+    ..ALL
+};
+
+#[test]
+fn shared_control_competes_with_real_time_general_and_cleanup_before_execution() {
+    let mut s = shared_window(ledger(16, 50));
+    s.admit(task_on(1, 1, 6), ALL, 0).unwrap();
+    s.admit_realtime(task_on(2, 2, 4), periodic(4), ALL, 0)
+        .unwrap();
+    assert_eq!(s.reserve_control(0, CONTROL_ONLY, 0, 7), Ok(None));
+    assert_eq!(s.control_active(0), None);
+    let c = s.reserve_control(0, CONTROL_ONLY, 0, 5).unwrap().unwrap();
+    assert_eq!(window_state(&s), (0, 15, 10, 5, 5, 15));
+    assert_eq!(
+        s.dispatch_with_completion_reserve(2, ALL, 0, 4, 0, 2),
+        Ok(None)
+    );
+    s.complete_control(c, 4, 4).unwrap();
+    assert_eq!(s.complete_control(c, 4, 4), Err(Error::Stale));
+    assert_eq!(window_state(&s), (4, 10, 10, 0, 0, 15));
+    let pair = s
+        .dispatch_with_completion_reserve(2, ALL, 4, 4, 0, 2)
+        .unwrap()
+        .unwrap();
+    assert_eq!(pair.dispatch().thread, key(2));
+    assert_eq!(window_state(&s), (4, 12, 6, 6, 6, 17));
+    assert_eq!(s.reserve_control(0, CONTROL_ONLY, 4, 1), Ok(None));
+}
+
+#[test]
+fn shared_control_respects_unknown_and_short_supply_and_charges_external_cost() {
+    let mut s = shared_window(unknown_ledger(20, 20));
+    assert_eq!(
+        s.reserve_control(0, CONTROL_ONLY, 0, 1),
+        Err(Error::NotReady)
+    );
+    let k = WindowKey {
+        end_ns: 20,
+        ..window_key()
+    };
+    let mut s =
+        Scheduler::new_with_shared_window_ledger(profile(), k, window_ledger_for(k, 8)).unwrap();
+    s.register_group(key(50)).unwrap();
+    assert_eq!(
+        s.reserve_control_with_window_headroom(0, CONTROL_ONLY, 10, 2, 11),
+        Ok(None)
+    );
+    s.admit(task_on(1, 1, 5), ALL, 10).unwrap();
+    assert_eq!(
+        s.record_control_cost(0, 4, 14, ALL.generation),
+        Err(Error::Budget)
+    );
+    assert_eq!(window_state(&s), (4, 5, 5, 0, 0, 5));
+    assert_eq!(
+        s.window_admission().unwrap().account().unwrap().deficit(),
+        1
+    );
+    assert_eq!(s.admit(task_on(2, 2, 1), ALL, 14), Err(Error::Budget));
+    assert_eq!(
+        s.record_control_cost(3, 1, 21, ALL.generation),
+        Err(Error::Stale)
+    );
+    assert_eq!(window_state(&s), (4, 5, 5, 0, 0, 5));
+}
+
+#[test]
+fn shared_startup_refuses_to_publish_against_an_expired_supply() {
+    let mut s = shared_window(ledger(10, 18));
+    s.stage_realtime(task(1, 8), periodic(4), ALL, 0).unwrap();
+    assert_eq!(
+        s.activate_staged_realtime(ALL.generation, 1000),
+        Err(Error::NotReady)
+    );
+    let next = next_window_key(2);
+    s.carry_window_promises(
+        window_key(),
+        next,
+        window_ledger_for(next, 8),
+        &[key(1)],
+        1000,
+    )
+    .unwrap();
+    assert_eq!(s.activate_staged_realtime(ALL.generation, 1000), Ok(1));
+    assert_eq!(window_state(&s), (0, 8, 8, 0, 0, 0));
+}
+
+#[test]
+fn shared_completion_transfers_only_after_an_exact_stopped_business_receipt() {
+    use cyxia_prototype::domains::tasks::ExecutionStop;
+    let mut s = shared_window(ledger(10, 18));
+    s.admit(task(1, 4), ALL, 0).unwrap();
+    s.admit(task_on(2, 1, 4), ALL, 0).unwrap();
+    let pair = s
+        .dispatch_with_completion_reserve(0, ALL, 990, 4, 0, 2)
+        .unwrap()
+        .unwrap();
+    let next = next_window_key(2);
+    let carry = |s: &mut Scheduler, lo, owners: &[ObjectKey]| {
+        s.carry_window_promises(
+            window_key(),
+            next,
+            window_ledger_for(next, lo),
+            owners,
+            1000,
+        )
+    };
+    let owners = [key(1), key(2)];
+    assert_eq!(carry(&mut s, 10, &owners).err(), Some(Error::Busy));
+    s.confirm_dispatch_stopped(pair.completion(), |_| Ok(ExecutionStop::Returned))
+        .unwrap();
+    assert_eq!(carry(&mut s, 10, &owners).err(), Some(Error::Busy));
+    let turn = s.begin_completion(0, pair.completion(), ALL, 1000).unwrap();
+    assert_eq!(
+        s.settle_dispatch(pair.dispatch(), 0, RunState::Blocked, 994, true),
+        Err(Error::NotReady)
+    );
+    assert_eq!(carry(&mut s, 10, &owners).err(), Some(Error::Busy));
+    s.settle_dispatch(pair.dispatch(), 4, RunState::Blocked, 994, true)
+        .unwrap();
+    assert_eq!(carry(&mut s, 10, &[key(2)]).err(), Some(Error::Conflict));
+    assert_eq!(carry(&mut s, 5, &owners).err(), Some(Error::Budget));
+    assert_eq!(window_state(&s), (4, 6, 4, 2, 2, 10));
+    let sealed = carry(&mut s, 6, &owners).unwrap();
+    let old = sealed.account().unwrap();
+    assert_eq!((old.consumed(), old.unconsumed(), old.active()), (4, 0, 0));
+    assert_eq!(window_state(&s), (0, 6, 4, 2, 2, 0));
+    assert_eq!(s.remove(key(1)), Err(Error::Busy));
+    assert_eq!(s.admit(task_on(3, 2, 1), ALL, 1000), Err(Error::Budget));
+    assert_eq!(
+        s.complete_completion(0, turn, 0, 1001),
+        Err(Error::NotReady)
+    );
+    s.complete_completion(0, turn, 1, 1001).unwrap();
+    assert_eq!(s.complete_completion(0, turn, 1, 1001), Err(Error::Stale));
+    assert_eq!(window_state(&s), (1, 4, 4, 0, 0, 0));
+    s.admit(task_on(3, 2, 1), ALL, 1001).unwrap();
+}
+
+#[test]
+fn late_business_receipt_fences_pooled_supply_in_the_successor_without_duplicate_charging() {
+    for (finished, hold) in [(1000, 0), (1001, 4)] {
+        let mut s = shared_window(ledger(8, 12));
+        s.admit(task(1, 8), ALL, 0).unwrap();
+        let d = s.dispatch(0, ALL, 996, 4).unwrap().unwrap();
+        s.complete(d, 4, RunState::Blocked, finished).unwrap();
+        let next = next_window_key(2);
+        if hold != 0 {
+            assert_eq!(
+                s.carry_window_promises(
+                    window_key(),
+                    next,
+                    window_ledger_for(next, 7),
+                    &[key(1)],
+                    finished
+                )
+                .err(),
+                Some(Error::Budget)
+            );
+            assert_eq!(window_state(&s), (4, 4, 4, 0, 0, 8));
+        }
+        let sealed = s
+            .carry_window_promises(
+                window_key(),
+                next,
+                window_ledger_for(next, 8),
+                &[key(1)],
+                finished,
+            )
+            .unwrap();
+        assert_eq!(sealed.consumed(), 4);
+        assert_eq!(sealed.successor_overlap_ns(), hold);
+        assert_eq!(window_state(&s), (0, 4, 4, 0, 0, 0));
+        let supply = s.window_admission().unwrap().account().unwrap().supply();
+        assert_eq!(supply, WindowSupply::guaranteed(8 - hold, 8));
+        // A distinct CPU cannot spend the old grant's possible overlap.
+        assert_eq!(
+            s.admit(task_on(2, 1, 4), ALL, finished),
+            if hold == 0 {
+                Ok(())
+            } else {
+                Err(Error::Budget)
+            }
+        );
+    }
+}
+
+#[test]
+fn control_receipts_overlap_once_and_never_move_an_unsettled_control_credit() {
+    let mut s = shared_window(ledger(8, 12));
+    let credit = s.reserve_control(0, CONTROL_ONLY, 996, 4).unwrap().unwrap();
+    let next = next_window_key(2);
+    assert_eq!(
+        s.rotate_window_ledger(next, window_ledger_for(next, 8), 1000)
+            .err(),
+        Some(Error::Busy)
+    );
+    s.complete_control(credit, 3, 1001).unwrap();
+    assert_eq!(s.complete_control(credit, 3, 1001), Err(Error::Stale));
+    assert_eq!(
+        s.record_control_cost(1, 2, 1001, ALL.generation),
+        Err(Error::Budget)
+    );
+    let sealed = s
+        .rotate_window_ledger(next, window_ledger_for(next, 8), 1001)
+        .unwrap();
+    assert_eq!(sealed.consumed(), 5);
+    assert_eq!(sealed.successor_overlap_ns(), 5);
+    assert_eq!(s.reserve_control(0, CONTROL_ONLY, 1001, 4), Ok(None));
+    let c = s
+        .reserve_control(0, CONTROL_ONLY, 1001, 3)
+        .unwrap()
+        .unwrap();
+    s.complete_control(c, 3, 1004).unwrap();
+    assert_eq!(window_state(&s), (3, 0, 0, 0, 0, 3));
+    let third = next_window_key(3);
+    s.rotate_window_ledger(third, window_ledger_for(third, 8), 2000)
+        .unwrap();
+    assert!(
+        s.reserve_control(0, CONTROL_ONLY, 2000, 8)
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn service_started_in_the_old_window_stays_with_its_original_turn_until_measured() {
+    use cyxia_prototype::domains::tasks::ExecutionStop;
+    let mut s = shared_window(ledger(10, 18));
+    s.admit(task(1, 8), ALL, 0).unwrap();
+    let pair = s
+        .dispatch_with_completion_reserve(0, ALL, 990, 4, 0, 2)
+        .unwrap()
+        .unwrap();
+    s.confirm_dispatch_stopped(pair.completion(), |_| Ok(ExecutionStop::Returned))
+        .unwrap();
+    let turn = s.begin_completion(0, pair.completion(), ALL, 999).unwrap();
+    s.settle_dispatch(pair.dispatch(), 4, RunState::Blocked, 994, true)
+        .unwrap();
+    let next = next_window_key(2);
+    assert_eq!(
+        s.carry_window_promises(
+            window_key(),
+            next,
+            window_ledger_for(next, 8),
+            &[key(1)],
+            1000
+        )
+        .err(),
+        Some(Error::Busy)
+    );
+    assert_eq!(window_state(&s), (4, 6, 4, 2, 2, 10));
+    s.complete_completion(0, turn, 2, 1001).unwrap();
+    let old = s
+        .carry_window_promises(
+            window_key(),
+            next,
+            window_ledger_for(next, 8),
+            &[key(1)],
+            1001,
+        )
+        .unwrap();
+    assert_eq!(old.consumed(), 6);
+    assert_eq!(old.successor_overlap_ns(), 2);
+    assert_eq!(s.admit(task_on(2, 1, 3), ALL, 1001), Err(Error::Budget));
+    s.admit(task_on(2, 1, 2), ALL, 1001).unwrap();
+    assert_eq!(window_state(&s), (0, 6, 6, 0, 0, 2));
+}
+
+#[test]
+fn stale_control_cost_cannot_roll_the_physical_cpu_before_the_supply_gate() {
+    let mut s = shared_window(ledger(10, 20));
+    s.record_control_cost(0, 2, 2, ALL.generation).unwrap();
+    assert_eq!(s.cpu_spent_ns(0), Ok(2));
+    assert_eq!(
+        s.record_control_cost(0, 2, 1002, ALL.generation),
+        Err(Error::Stale)
+    );
+    assert_eq!(s.cpu_spent_ns(0), Ok(2));
+    assert_eq!(window_state(&s), (2, 0, 0, 0, 0, 0));
+    let c = s.reserve_control(0, CONTROL_ONLY, 3, 8).unwrap().unwrap();
+    assert_eq!(c.physical_total_ns, 10);
+}
+
+#[test]
+fn shared_serial_parent_cannot_use_two_cpus_to_fill_a_short_wall_tail() {
+    let mut s = shared_window(ledger(20, 40));
+    assert_eq!(s.prepare_admission(task(1, 6), ALL, 995), Ok(None));
+    assert_eq!(
+        s.stage_realtime(task(2, 6), periodic(4), ALL, 995),
+        Err(Error::Budget)
+    );
+    assert_eq!(window_state(&s), (0, 0, 0, 0, 0, 0));
+    s.stage_realtime(task(2, 5), periodic(4), ALL, 995).unwrap();
+    assert_eq!(
+        s.activate_staged_realtime(ALL.generation, 996),
+        Err(Error::Budget)
+    );
+    assert!(
+        s.realtime_status(key(2))
+            .unwrap()
+            .unwrap()
+            .pending_activation
+    );
+    assert_eq!(window_state(&s), (0, 5, 5, 0, 0, 5));
+}

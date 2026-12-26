@@ -47,6 +47,82 @@ fn private_writes_share_original_until_first_edit_and_commit_once() {
 }
 
 #[test]
+fn branch_publishes_two_pinned_files_with_one_admission_or_neither() {
+    let (mut fs, first) = source();
+    let path = Path::resolve(Path::ROOT, "/second").unwrap();
+    fs.write(path, b"two", false).unwrap();
+    let second = fs.pin(path).unwrap();
+    let prepare = |file, access| {
+        let mut fork = fs.file_root(file, access).unwrap().fork();
+        fork.write_at(5, b"!").unwrap();
+        fork.prepare().unwrap()
+    };
+    let left = prepare(first, ACCESS);
+    let right = prepare(second, ACCESS);
+    let revoked = prepare(
+        second,
+        FileAccess {
+            generation: 5,
+            ..ACCESS
+        },
+    );
+    let sequence = fs.change_sequence();
+    let before = fs.status();
+    assert_eq!(
+        fs.commit_branch(&[&left, &left], ACCESS),
+        Err(Error::InvalidDecision)
+    );
+    assert_eq!(
+        fs.commit_branch(&[&left, &revoked], ACCESS),
+        Err(Error::Stale)
+    );
+    assert_eq!(fs.file_root(first, ACCESS).unwrap().bytes(), b"root");
+    assert_eq!(fs.file_root(second, ACCESS).unwrap().bytes(), b"two");
+    assert_eq!(fs.change_sequence(), sequence);
+    assert_eq!(
+        fs.commit_branch(&[&left, &right], ACCESS),
+        Ok(before.revision + 1)
+    );
+    assert_eq!(fs.status().decisions, before.decisions + 1);
+    assert_eq!(fs.file_root(first, ACCESS).unwrap().bytes(), b"root\0!");
+    assert_eq!(fs.file_root(second, ACCESS).unwrap().bytes(), b"two\0\0!");
+    assert_eq!(fs.changes_after(sequence).count(), 2);
+    assert_eq!(
+        fs.commit_branch(&[&left, &right], ACCESS),
+        Err(Error::Stale)
+    );
+}
+
+#[test]
+#[cfg(feature = "full-os")]
+fn branch_reserves_combined_retained_bytes_before_the_first_write() {
+    let (mut fs, first) = source();
+    let path = Path::resolve(Path::ROOT, "/second").unwrap();
+    fs.write(path, b"two", false).unwrap();
+    let second = fs.pin(path).unwrap();
+    for n in 0..(cyxia_ai_fs::RETAINED_BYTES / FILE_BYTES - 1) {
+        let path = Path::resolve(Path::ROOT, &format!("/fill{n}")).unwrap();
+        fs.write(path, &[0; FILE_BYTES], false).unwrap();
+    }
+    let edit = |file| {
+        let mut fork = fs.file_root(file, ACCESS).unwrap().fork();
+        fork.write_at(FILE_BYTES / 2, b"!").unwrap();
+        fork.prepare().unwrap()
+    };
+    let left = edit(first);
+    let right = edit(second);
+    let before = fs.status();
+    let sequence = fs.change_sequence();
+    assert_eq!(fs.commit_branch(&[&left, &right], ACCESS), Err(Error::Full));
+    assert_eq!(fs.status().revision, before.revision);
+    assert_eq!(fs.status().bytes, before.bytes);
+    assert_eq!(fs.change_sequence(), sequence);
+    assert_eq!(fs.file_root(first, ACCESS).unwrap().bytes(), b"root");
+    assert_eq!(fs.file_root(second, ACCESS).unwrap().bytes(), b"two");
+    assert_eq!(fs.commit_private(&left, ACCESS), Ok(before.revision + 1));
+}
+
+#[test]
 fn sealed_ranges_keep_exact_bytes_and_recheck_live_owner_on_each_read() {
     let (mut fs, file) = source();
     let root = fs.file_root(file, ACCESS).unwrap();
@@ -148,9 +224,69 @@ fn only_the_current_external_builder_can_publish_for_this_pinned_source() {
         panic!()
     };
     assert_eq!(cache.pending_builds(), 2);
+    let (mut staging, output) = source();
+    let builder = FileAccess {
+        principal: 22,
+        generation: 4,
+    };
+    let mut fork = staging.file_root(output, builder).unwrap().fork();
+    fork.write_at(0, &artifact).unwrap();
+    let edit = fork.prepare().unwrap();
+    let original = staging.status().revision;
+    assert!(matches!(
+        staging.publish_output(
+            &edit,
+            builder,
+            second.staging_key(),
+            (FILE_BYTES + 1) as u64
+        ),
+        Err(Error::InvalidDecision)
+    ));
+    assert_eq!(staging.status().revision, original);
+    let seal = staging
+        .publish_output(&edit, builder, second.staging_key(), FILE_BYTES as u64)
+        .unwrap();
+    let old_key = staging
+        .file_root(output, builder)
+        .unwrap()
+        .seal(first.staging_key(), FILE_BYTES as u64)
+        .unwrap();
+    let partial = staging
+        .file_root(output, builder)
+        .unwrap()
+        .seal(second.staging_key(), (FILE_BYTES + 1) as u64)
+        .unwrap();
+    for bad in [&old_key, &partial] {
+        assert_eq!(
+            cache.publish_staged_build(&second, root, proof, &staging, builder, bad),
+            Err(ModelCacheError::Unproven)
+        );
+    }
+    let mut tail = [0; 2];
+    assert_eq!(
+        staging.read_sealed(&seal, builder, (FILE_BYTES - 1) as u64, &mut tail),
+        Ok(1)
+    );
+    assert_eq!(tail, [0x37, 0]);
+    staging.write_at(output, 0, b"X").unwrap();
+    assert_eq!(
+        cache.publish_staged_build(&second, root, proof, &staging, builder, &seal),
+        Err(ModelCacheError::Stale)
+    );
+    assert_eq!(cache.pending_builds(), 2);
+    let mut fork = staging.file_root(output, builder).unwrap().fork();
+    fork.write_at(0, &artifact).unwrap();
+    let completed = staging
+        .publish_output(
+            &fork.prepare().unwrap(),
+            builder,
+            second.staging_key(),
+            FILE_BYTES as u64,
+        )
+        .unwrap();
     cache.release_stopped_build(first).unwrap();
     cache
-        .publish_build(&second, root, proof, &artifact)
+        .publish_staged_build(&second, root, proof, &staging, builder, &completed)
         .unwrap();
     assert_eq!(cache.pending_builds(), 0);
     let BuildRole::Hit(held) = cache.lookup_or_build(root, next, 23).unwrap() else {

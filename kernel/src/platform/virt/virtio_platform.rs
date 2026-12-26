@@ -343,6 +343,43 @@ unsafe fn maintain_dma(first: usize, bytes: usize, line: usize, op: cyxia_driver
     }
     Board.barrier();
 }
+
+#[cfg(any(cyxia_business_package, feature = "v0302-cdcf-device-irqs"))]
+fn verified_binding(
+    mapping: usize,
+    device: u32,
+) -> Result<crate::smp::cpu_inventory::BootDevice, Error> {
+    let base = (mapping as u64)
+        .checked_sub(crate::HIGH)
+        .ok_or(Error::Address)?;
+    crate::smp::CPU_FACTS
+        .authorized_device(base, device, || {
+            let region = MappedRegion {
+                base: mapping,
+                len: VIRTIO_MMIO_BYTES,
+            };
+            // SAFETY: authorized_device found the exact previously claimed
+            // boot aperture before reaching this read-only identification probe.
+            unsafe { Transport::probe_mmio(region) }
+                .ok()
+                .map(|probe| probe.function())
+        })
+        .ok_or(Error::Device)
+}
+
+#[cfg(feature = "v020-production")]
+impl Board {
+    // The fixed inventory is only published by the signed and device-IRQ
+    // boots. The other profiles retain their transport and DMA checks.
+    fn recheck_dma_binding(&self, mapping: usize, device: u32) -> Result<(), Error> {
+        #[cfg(any(cyxia_business_package, feature = "v0302-cdcf-device-irqs"))]
+        verified_binding(mapping, device)?;
+        #[cfg(not(any(cyxia_business_package, feature = "v0302-cdcf-device-irqs")))]
+        let _ = (mapping, device);
+        Ok(())
+    }
+}
+
 #[cfg(feature = "v020-production")]
 fn board_queue_dma(
     transport: usize,
@@ -364,10 +401,7 @@ fn board_queue_dma(
     if !matches!((device, index), (1, 0 | 1) | (2 | 4, 0)) {
         return Err(Error::Unsupported);
     }
-    #[cfg(any(cyxia_business_package, feature = "v0302-cdcf-device-irqs"))]
-    if crate::smp::CPU_FACTS.device(transport_pa).is_none() {
-        return Err(Error::Address);
-    }
+    Board.recheck_dma_binding(transport, device)?;
     if !retained {
         dma_stop::preflight(transport_pa, device, index)?;
     }
@@ -548,7 +582,22 @@ impl MmioDevice {
     }
 
     pub(crate) fn bind_for(self, deployment: Deployment) -> Result<Transport, Error> {
-        self.claim(deployment).map(|(transport, _)| transport)
+        // The transient pre-SMP KASLR source has its own reset-before-
+        // release protocol in sample_boot_entropy and never reaches here.
+        #[cfg(any(cyxia_business_package, feature = "v0302-cdcf-device-irqs"))]
+        let (resource, function, driver) = {
+            if !crate::smp::CPU_FACTS.matches_resource(self.resource) {
+                return Err(Error::Address);
+            }
+            (self.resource, self.probe.function(), self.driver)
+        };
+        let (transport, _) = self.claim(deployment)?;
+        #[cfg(any(cyxia_business_package, feature = "v0302-cdcf-device-irqs"))]
+        if !crate::smp::CPU_FACTS.bind_device(resource, function, driver, deployment) {
+            // Keep the physical claim quarantined on disagreement.
+            return Err(Error::Device);
+        }
+        Ok(transport)
     }
 
     fn claim(self, deployment: Deployment) -> Result<(Transport, usize), Error> {

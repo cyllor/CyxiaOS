@@ -1389,6 +1389,8 @@ STARTUP_WAIT = "V020_SIGNED_STARTUP_WAIT_TRACE"
 WAIT_V2 = struct.Struct("<53Q")  # 5 header words + latest and maximum, 24 words each
 IPC_WAITS = "V040_SIGNED_IPC_WAITS"
 IPC_WAIT_ROW = struct.Struct("<11Qq")
+IPC_WAIT_EDGES = "V040_SIGNED_IPC_WAIT_EDGES"
+IPC_GATE_ROW = struct.Struct("<9Q")
 CPU_ACTIVITY = "V040_SIGNED_CPU_ACTIVITY"
 CPU_ACTIVITY_ROW = struct.Struct("<16Q")
 
@@ -1446,6 +1448,46 @@ def decode_ipc_waits(raw):
             require(retry >= (ready if state == 4 else park), "regressed IPC retry clock")
             row.update(retry_ns=retry, result=code)
     return result
+
+
+def decode_ipc_wait_edges(raw, waits):
+    """Join the latest gate sample to the same stopped wait, never to an older slot."""
+    require(len(raw) == 8 * IPC_GATE_ROW.size, "invalid IPC gate extent")
+    current = {row["slot"]: row for row in waits}
+    observations = []
+    for slot, fields in enumerate(IPC_GATE_ROW.iter_unpack(raw)):
+        state, lost, gate, peer, seq, boot, gen, route, request = fields
+        if state == 0:
+            continue
+        row = current.get(slot)
+        require(row is not None and state <= 4, "unbound IPC gate observation")
+        if state == 1 or row["state"] == "incomplete":
+            observations.append(dict(slot=slot, state="incomplete"))
+            continue
+        require((boot, gen, route, request, lost) == (row["boot_epoch"], row["actor_generation"],
+                row["route"], row["sequence"], row["overwritten"]) and gate >= row["park_ns"],
+                "stale IPC gate observation")
+        if state == 4:
+            require(not peer and not seq and gate >= row["deadline_ns"], "invalid IPC timeout gate")
+        else:
+            expected = "receive" if state == 2 else "send"
+            require(row["direction"] == expected and peer and seq and gate < row["deadline_ns"],
+                    "invalid IPC queue transition")
+        entry = dict(row, authoritative=False, gate_sample_ns=gate,
+                     cause={2: "enqueue", 3: "dequeue", 4: "timeout"}[state],
+                     park_to_gate_ns=gate - row["park_ns"])
+        if peer:
+            entry.update(peer_generation=peer, peer_sequence=seq)
+        if "first_eligible_check_ns" in row:
+            ready = row["first_eligible_check_ns"]
+            require(gate <= ready, "IPC gate after eligibility sample")
+            entry["gate_to_check_ns"] = ready - gate
+            if "retry_ns" in row:
+                entry["check_to_retry_ns"] = row["retry_ns"] - ready
+        elif "retry_ns" in row:
+            require(gate <= row["retry_ns"], "IPC gate after retry")
+        observations.append(entry)
+    return observations
 
 
 def decode_startup_wait(raw, expected_sha256):
@@ -1658,7 +1700,11 @@ def capture_failure_observations(qmp, kernel, output):
         for name, size, key, decoder in (
             (IPC_WAITS, len(ROLES) * IPC_WAIT_ROW.size, "ipc_waits", decode_ipc_waits),
             (CPU_ACTIVITY, CPU_ACTIVITY_ROW.size, "cpu_activity", decode_cpu_activity),
+            (IPC_WAIT_EDGES, len(ROLES) * IPC_GATE_ROW.size, "ipc_wait_edges",
+             lambda data: decode_ipc_wait_edges(data, result["ipc_waits"])),
         ):
+            if name == IPC_WAIT_EDGES and not result.get("ipc_waits"):
+                continue
             try:
                 require(time.monotonic() < qmp.deadline, "original stopped observation allowance exhausted")
                 location = symbol(raw, name, loads)

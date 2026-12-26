@@ -5,10 +5,10 @@ use crate::domains::{
     Error, ObjectKey,
     tasks::{
         BusinessReceipt, CompletionReceipt, CompletionSupply, CompletionTurn, RunState, Scheduler,
-        SpawnAdmission, SpawnRequest, SpawnState,
+        SpawnAdmission, SpawnRequest,
         compute_result_v040::{
             Caller, CommitOutcome, CommitValue, ComputeResultModel, NodeRef, NodeTicket,
-            TerminalKind,
+            RetainedWakeBatch, TerminalKind, quiesce_worker,
         },
     },
 };
@@ -32,17 +32,6 @@ struct Children {
     requests: [SpawnRequest; MAX_GRAPH_NODES],
     detached: u8,
     released: u8,
-}
-
-fn created(admission: &SpawnAdmission, request: SpawnRequest) -> Result<ObjectKey, Error> {
-    if admission.request(request.caller, request.request_id)? != request {
-        return Err(Error::Conflict);
-    }
-    match admission.query(request.caller, request.request_id)? {
-        SpawnState::Created(key) => Ok(key),
-        SpawnState::Queued | SpawnState::Unknown => Err(Error::Busy),
-        SpawnState::Cancelled | SpawnState::Failed(_) => Err(Error::Stale),
-    }
 }
 
 pub(super) struct Run {
@@ -168,6 +157,11 @@ impl AgentGraphModel {
                     .as_ref()
                     .is_some_and(|children| &children.requests[..run.count] == requests)
             {
+                for (binding, request) in run.bindings.iter().zip(requests) {
+                    if admission.live_child(*request)? != key(*binding) {
+                        return Err(Error::Stale);
+                    }
+                }
                 return Ok(());
             }
             return Err(Error::Busy);
@@ -183,7 +177,7 @@ impl AgentGraphModel {
             {
                 return Err(Error::Auth);
             }
-            let child = created(admission, request)?;
+            let child = admission.live_child(request)?;
             workers[i] = TaskRef {
                 id: child.id,
                 generation: child.generation,
@@ -359,8 +353,9 @@ impl AgentGraphModel {
                 }
             }
         }
-        let mut intents = [None; MAX_GRAPH_NODES];
-        for (i, intent) in intents[..run.count].iter_mut().enumerate() {
+        let mut batch = RetainedWakeBatch::default();
+        let mut bits = [0u8; MAX_GRAPH_NODES];
+        for (i, bit) in bits[..run.count].iter_mut().enumerate() {
             if room == 0 {
                 break;
             }
@@ -369,13 +364,17 @@ impl AgentGraphModel {
                 if scheduler.settled_general_worker(grant.group, worker)? != RunState::Blocked {
                     return Err(Error::Busy);
                 }
-                *intent = Some(worker);
+                *bit = batch.retain(worker)?;
                 room -= 1;
             }
         }
         authorize(&grant, &run.bindings[..run.count])?;
-        let ack = scheduler.wake_retained_batch(&intents[..run.count], now)?;
-        run.issued |= ack;
+        let ack = batch.publish(scheduler, grant.group, now)?;
+        for (i, bit) in bits[..run.count].iter().enumerate() {
+            if ack & bit != 0 {
+                run.issued |= 1 << i;
+            }
+        }
         Ok(ack.count_ones() as usize)
     }
 
@@ -529,7 +528,7 @@ impl AgentGraphModel {
         // caller, reused id or unresolved creation cannot release a slot.
         for i in 0..run.count {
             if children.released & (1 << i) == 0
-                && created(admission, children.requests[i])? != key(run.bindings[i])
+                && admission.live_child(children.requests[i])? != key(run.bindings[i])
             {
                 return Err(Error::Stale);
             }
@@ -551,7 +550,7 @@ impl AgentGraphModel {
             // A contended resource owner cannot hold up unrelated members.
             match cleanup(worker) {
                 Ok(()) => {
-                    admission.exited(worker)?;
+                    admission.release_child(children.requests[i], worker)?;
                     children.released |= bit;
                 }
                 Err(e @ (Error::Busy | Error::Again | Error::NotReady)) => {
@@ -601,14 +600,13 @@ impl AgentGraphModel {
                 .cancel_result(actor, ticket, 0)
                 .map_err(|_| Error::Conflict)?;
             let worker = key(run.bindings[i]);
-            match scheduler.settled_general_worker(grant.group, worker) {
+            match quiesce_worker(scheduler, grant.group, worker, now) {
                 Err(Error::Busy) => {
                     pending = true;
                     continue;
                 }
                 Err(e) => return Err(e),
-                Ok(RunState::Runnable) => scheduler.set_runnable(worker, false, now)?,
-                Ok(RunState::Blocked | RunState::Exited) => {}
+                Ok(()) => {}
             }
             run.results
                 .record_physical_stop(actor, ticket)

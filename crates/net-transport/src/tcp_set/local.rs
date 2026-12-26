@@ -5,6 +5,7 @@ use crate::device::{Error, MTU, Port};
 
 pub(super) struct LocalPort<P> {
     physical: P,
+    physical_tx_pending: bool,
     enabled: bool,
     bytes: [u8; MTU],
     len: usize,
@@ -15,11 +16,20 @@ impl<P> LocalPort<P> {
     pub(super) fn new(physical: P) -> Self {
         Self {
             physical,
+            physical_tx_pending: false,
             enabled: false,
             bytes: [0; MTU],
             len: 0,
             used: 0,
         }
+    }
+    // Rebind concerns only transmissions admitted by this link owner. A
+    // loopback-only link cannot vouch for any unrelated hardware queues.
+    pub(super) fn rebind_ready(&self) -> bool {
+        self.len == 0 && !self.physical_tx_pending
+    }
+    pub(super) fn cancel_loopback(&mut self) {
+        self.len = 0;
     }
     pub(super) fn enable_loopback(&mut self) {
         self.enabled = true;
@@ -67,6 +77,7 @@ impl<P: Port> Port for LocalPort<P> {
             }
         }
         self.physical.send(frame)?;
+        self.physical_tx_pending = true;
         self.used += 1;
         Ok(())
     }
@@ -96,7 +107,11 @@ impl<P: Port> Port for LocalPort<P> {
         Ok(Some(len))
     }
     fn flush(&mut self) -> Result<(), Error> {
-        self.physical.flush()
+        self.physical.flush()?;
+        if self.physical.tx_quiescent() {
+            self.physical_tx_pending = false;
+        }
+        Ok(())
     }
     fn burst_capacity(&self) -> usize {
         1

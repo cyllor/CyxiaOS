@@ -375,6 +375,8 @@ struct PowerGroupRecord {
     member_count: u8,
     members: [DeviceIdentity; MAX_POWER_MEMBERS],
     member_generations: [u64; MAX_POWER_MEMBERS],
+    // Retain finalization in the registry across F10 adapter lifetimes.
+    completed: Option<PowerApplyRequest>,
 }
 
 /// The sequential pure model. No method touches a physical device, mapping,
@@ -387,6 +389,9 @@ pub struct DeviceIoModel {
     next_capture_ref: u64,
     power_groups: [Option<PowerGroupRecord>; MAX_POWER_GROUPS],
     power_authorizations: [Option<PowerAuthorization>; MAX_POWER_AUTHORIZATIONS],
+    // Keep the last generation on revocation. Reinstalling a copied
+    // authorization must not restore the right to apply or reconcile.
+    power_revoked: [bool; MAX_POWER_AUTHORIZATIONS],
     power_obligations: [Option<PowerApplyObligation>; MAX_POWER_OBLIGATIONS],
     next_power_obligation_ref: u64,
 }
@@ -427,6 +432,7 @@ impl DeviceIoModel {
             next_capture_ref: 0,
             power_groups: [None; MAX_POWER_GROUPS],
             power_authorizations: [None; MAX_POWER_AUTHORIZATIONS],
+            power_revoked: [false; MAX_POWER_AUTHORIZATIONS],
             power_obligations: [None; MAX_POWER_OBLIGATIONS],
             next_power_obligation_ref: 0,
         }
@@ -487,11 +493,14 @@ impl DeviceIoModel {
         let stored = self
             .power_authorizations
             .iter()
-            .flatten()
-            .find(|stored| {
-                stored.principal == supplied.principal && stored.group_id == supplied.group_id
-            })
-            .copied();
+            .zip(self.power_revoked.iter())
+            .find_map(|(entry, revoked)| {
+                let stored = (*entry)?;
+                (!revoked
+                    && stored.principal == supplied.principal
+                    && stored.group_id == supplied.group_id)
+                    .then_some(stored)
+            });
         let Some(stored) = stored else {
             return Err(DeviceDenial::Denied);
         };
@@ -951,6 +960,48 @@ impl DeviceIoModel {
             member_count: members.len() as u8,
             members: member_records,
             member_generations,
+            completed: None,
+        });
+        Ok(())
+    }
+
+    /// Publish the control owner's next plan for an unchanged group. Only
+    /// a completed whole-group readback can advance this transition. A
+    /// changed influence set or control epoch requires fresh registration.
+    pub fn publish_power_transition(
+        &mut self,
+        authority: &PowerAuthorization,
+        next: PowerGroup,
+    ) -> Result<(), DeviceDenial> {
+        let index = self
+            .power_group_index(next.group_id)
+            .ok_or(DeviceDenial::Invalid)?;
+        let current = self.power_groups[index].ok_or(DeviceDenial::Invalid)?;
+        self.check_power_authorization(authority, &current)?;
+        if next.control_epoch != current.control_epoch
+            || next.transition_epoch <= current.transition_epoch
+            || next.proposal_version <= current.proposal_version
+        {
+            return Err(DeviceDenial::Stale);
+        }
+        let completed = current.completed.ok_or(DeviceDenial::Conflict)?;
+        if completed.authority.principal != authority.principal {
+            return Err(DeviceDenial::Denied);
+        }
+        if self
+            .power_obligations
+            .iter()
+            .flatten()
+            .any(|held| held.group_id == next.group_id)
+        {
+            return Err(DeviceDenial::Conflict);
+        }
+        self.check_power_members(&current)?;
+        self.power_groups[index] = Some(PowerGroupRecord {
+            transition_epoch: next.transition_epoch,
+            proposal_version: next.proposal_version,
+            completed: None,
+            ..current
         });
         Ok(())
     }
@@ -979,10 +1030,15 @@ impl DeviceIoModel {
                 if existing.principal == authorization.principal
                     && existing.group_id == authorization.group_id
                 {
-                    if authorization.authorization_generation < existing.authorization_generation {
+                    if authorization.authorization_generation < existing.authorization_generation
+                        || (self.power_revoked[slot]
+                            && authorization.authorization_generation
+                                == existing.authorization_generation)
+                    {
                         return Err(DeviceDenial::Stale);
                     }
                     self.power_authorizations[slot] = Some(authorization);
+                    self.power_revoked[slot] = false;
                     return Ok(());
                 }
             } else if free.is_none() {
@@ -993,6 +1049,32 @@ impl DeviceIoModel {
             return Err(DeviceDenial::Capacity);
         };
         self.power_authorizations[free] = Some(authorization);
+        Ok(())
+    }
+
+    /// Close this grant without retiring any accepted member obligation.
+    /// Only a strictly newer owner grant can reopen this principal/epoch.
+    pub fn revoke_power_authorization(
+        &mut self,
+        authorization: &PowerAuthorization,
+    ) -> Result<(), DeviceDenial> {
+        let slot = self
+            .power_authorizations
+            .iter()
+            .position(|stored| {
+                stored.is_some_and(|stored| {
+                    stored.group_id == authorization.group_id
+                        && stored.principal == authorization.principal
+                })
+            })
+            .ok_or(DeviceDenial::Denied)?;
+        if self.power_authorizations[slot] != Some(*authorization) {
+            return Err(DeviceDenial::Stale);
+        }
+        if self.power_revoked[slot] {
+            return Err(DeviceDenial::Denied);
+        }
+        self.power_revoked[slot] = true;
         Ok(())
     }
 
@@ -1027,7 +1109,9 @@ impl DeviceIoModel {
     }
 
     /// Reconcile a fresh whole-group observation without reissuing a command
-    /// or allocating a second slot. Invalid observations leave custody intact.
+    /// or allocating a second slot. The same principal may present a newer
+    /// installed grant for the same group and control epoch. Invalid
+    /// observations leave custody intact.
     pub fn reconcile_power_readback(
         &mut self,
         request: &PowerApplyRequest,
@@ -1040,7 +1124,11 @@ impl DeviceIoModel {
             .position(|item| {
                 item.is_some_and(|held| {
                     held.obligation_ref == obligation_ref
-                        && held.authority == request.authority
+                        && held.authority.principal == request.authority.principal
+                        && held.authority.group_id == request.authority.group_id
+                        && held.authority.control_epoch == request.authority.control_epoch
+                        && held.authority.authorization_generation
+                            <= request.authority.authorization_generation
                         && held.group_id == request.group_id
                         && held.control_epoch == request.control_epoch
                         && held.transition_epoch == request.transition_epoch
@@ -1058,10 +1146,10 @@ impl DeviceIoModel {
         readbacks: &[PowerMemberReadback],
         prior: Option<(usize, u64)>,
     ) -> Result<PowerApplyReceipt, DeviceDenial> {
-        let group = self
+        let index = self
             .power_group_index(request.group_id)
-            .and_then(|i| self.power_groups[i])
             .ok_or(DeviceDenial::Invalid)?;
+        let group = self.power_groups[index].ok_or(DeviceDenial::Invalid)?;
         self.check_power_authorization(&request.authority, &group)?;
         let n = usize::from(group.member_count);
         if readbacks.len() != n {
@@ -1086,7 +1174,14 @@ impl DeviceIoModel {
             }
             outcomes[index] = read.outcome;
         }
-        self.record_power(request, &outcomes[..n], prior)
+        let receipt = self.record_power(request, &outcomes[..n], prior)?;
+        if receipt.status == PowerApplyStatus::Applied {
+            self.power_groups[index] = Some(PowerGroupRecord {
+                completed: Some(*request),
+                ..group
+            });
+        }
+        Ok(receipt)
     }
 
     /// Read-only preflight for F10. No reservation, device command or
@@ -1109,7 +1204,8 @@ impl DeviceIoModel {
             return Err(DeviceDenial::Denied);
         }
         self.check_power_authorization(&request.authority, &group)?;
-        if request.control_epoch != group.control_epoch
+        if group.completed.is_some()
+            || request.control_epoch != group.control_epoch
             || request.transition_epoch != group.transition_epoch
             || request.proposal_version != group.proposal_version
         {
@@ -1121,6 +1217,11 @@ impl DeviceIoModel {
         if request.affected_contracts > MAX_AFFECTED_CONTRACTS {
             return Err(DeviceDenial::Capacity);
         }
+        self.check_power_members(&group)?;
+        Ok(group)
+    }
+
+    fn check_power_members(&self, group: &PowerGroupRecord) -> Result<(), DeviceDenial> {
         for member in 0..group.member_count as usize {
             let identity = group.members[member];
             let Some(device_index) = self.device_index(identity) else {
@@ -1139,7 +1240,7 @@ impl DeviceIoModel {
             }
         }
 
-        Ok(group)
+        Ok(())
     }
 
     fn record_power(
@@ -1224,9 +1325,11 @@ impl DeviceIoModel {
                 self.next_power_obligation_ref = next;
                 (slot, next)
             };
+            let original =
+                self.power_obligations[slot].map_or(request.authority, |held| held.authority);
             self.power_obligations[slot] = Some(PowerApplyObligation {
                 obligation_ref,
-                authority: request.authority,
+                authority: original,
                 group_id: group.group_id,
                 control_epoch: group.control_epoch,
                 transition_epoch: group.transition_epoch,

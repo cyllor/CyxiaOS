@@ -239,6 +239,20 @@ fn snapshot_view(role: Role) -> Option<(SnapshotView, u16)> {
     })
 }
 
+fn snapshot_grant(member: NativeRole, selector: u64, target: Target) -> Result<ViewGrant, Error> {
+    let (view, allowed_fields) = snapshot_view(member.role).ok_or(Error::Denied)?;
+    Ok(ViewGrant {
+        cap: selector,
+        holder: member.actor,
+        endpoint: selector,
+        view,
+        selector: target.object.id,
+        domain: target.domain,
+        target: target.object,
+        allowed_fields,
+    })
+}
+
 #[cfg(feature = "v040-cap-validate-native-gate-trial")]
 fn snapshot_label(role: Role) -> Option<Label> {
     Some(match role {
@@ -269,7 +283,7 @@ impl NativeControl {
         {
             return Err(Error::Denied);
         }
-        let (view, allowed_fields) = snapshot_view(member.role).ok_or(Error::Denied)?;
+        let grant = snapshot_grant(member, selector, target)?;
         let cap = CapRecordV3 {
             cap_id: selector,
             holder: member.actor,
@@ -304,18 +318,10 @@ impl NativeControl {
                     SNAPSHOT_READ,
                 )
                 .map_err(|denial| capability_error(denial.as_error()))?;
-            return Ok(());
+            return self
+                .snapshots
+                .confirm_protected_view(boot_epoch, target, grant);
         }
-        let grant = ViewGrant {
-            cap: selector,
-            holder: member.actor,
-            endpoint: selector,
-            view,
-            selector: target.object.id,
-            domain: target.domain,
-            target: target.object,
-            allowed_fields,
-        };
         // Default-enabled F13 candidate (catalog signed builds only): bind
         // this view's own watermark to the record before the snapshot store
         // accepts the grant. A re-bound view keeps the previous watermark so
@@ -344,6 +350,48 @@ impl NativeControl {
             self.view_gates[index] = Some(view_gate);
         }
         Ok(())
+    }
+
+    // Called only for the exact issued holder/selector. Even on mismatch
+    // withdraw the real grant and let the caller continue the owner fences.
+    fn withdraw_view(
+        &mut self,
+        index: usize,
+        old: NativeRole,
+        cap: CapRecordV3,
+    ) -> Result<(), SecurityError> {
+        let exact = self.setup.is_some_and(|setup| {
+            cap.check_snapshot_view(old.actor, setup.target.object, setup.boot_epoch, old.role)
+                .is_ok()
+                && snapshot_grant(old, cap.cap_id, setup.target).is_ok_and(|grant| {
+                    self.snapshots
+                        .confirm_protected_view(setup.boot_epoch, setup.target, grant)
+                        .is_ok()
+                })
+        });
+        let withdrawn = self.snapshots.revoke_view(old.actor, cap.cap_id).is_ok();
+        let consistent = exact && withdrawn;
+        #[cfg(feature = "v040-cap-validate-native-gate-trial")]
+        let consistent = {
+            let retired = self.view_gates[index]
+                .filter(|_| consistent)
+                .and_then(|mut gate| {
+                    let label = snapshot_label(old.role)?;
+                    if gate.needs_revocation(&cap, label).ok()?
+                        && gate.revoke().is_err()
+                        && !gate.is_closed()
+                    {
+                        return None;
+                    }
+                    Some(gate)
+                });
+            self.view_gates[index] = retired;
+            retired.is_some()
+        };
+        // A fenced record blocks reads and future rebinds even in the
+        // legacy build without the optional candidate watermark.
+        self.views[index] = (!consistent).then_some(CapRecordV3 { state: 2, ..cap });
+        consistent.then_some(()).ok_or(SecurityError::Unauthorized)
     }
 }
 
@@ -481,32 +529,7 @@ pub(super) fn retire_role(
             if cap.holder != old.actor || cap.cap_id != selector {
                 return Err(SecurityError::Unauthorized);
             }
-            // Stage only the matching issued row. A missing or inconsistent
-            // candidate must never prevent withdrawal of a real grant. Keep
-            // rebind disabled in that case and finish any owner fences below.
-            #[cfg(feature = "v040-cap-validate-native-gate-trial")]
-            let retired = state.view_gates[index].and_then(|mut gate| {
-                let label = snapshot_label(old.role)?;
-                if gate.needs_revocation(&cap, label).ok()?
-                    && gate.revoke().is_err()
-                    && !gate.is_closed()
-                {
-                    return None;
-                }
-                Some(gate)
-            });
-            state
-                .snapshots
-                .revoke_view(old.actor, selector)
-                .map_err(|_| SecurityError::Unauthorized)?;
-            state.views[index] = None;
-            #[cfg(feature = "v040-cap-validate-native-gate-trial")]
-            {
-                state.view_gates[index] = retired;
-                retired.map(|_| ()).ok_or(SecurityError::Unauthorized)
-            }
-            #[cfg(not(feature = "v040-cap-validate-native-gate-trial"))]
-            Ok(())
+            state.withdraw_view(index, old, cap)
         } else {
             Ok(())
         };
@@ -990,7 +1013,11 @@ pub(super) fn read_snapshot(
             let gate = state.view_gates[caller.index]
                 .as_ref()
                 .ok_or(RpcError::Auth)?;
-            gate.admit(&view_permit, &cap, view_label)
+            let current = state.views[caller.index]
+                .as_ref()
+                .filter(|current| **current == cap)
+                .ok_or(RpcError::Auth)?;
+            gate.admit(&view_permit, current, view_label)
                 .map_err(BridgeDenial::as_error)
                 .map_err(super::security_error)?;
         }

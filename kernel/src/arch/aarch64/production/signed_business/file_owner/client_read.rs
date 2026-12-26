@@ -2619,7 +2619,7 @@ pub(super) fn admit(
                             target: state.view.frozen(),
                             authorization,
                             pages: state.view.cache,
-                            bound: false,
+                            cursor: Default::default(),
                         })
                     };
                     durable::publish_mutation(credit, command);

@@ -1,4 +1,4 @@
-"""Cold ACK power cuts with the FILE journal owner and a simulated disk."""
+"""Run native FILE query, segmented sync and cold ACK over a simulated disk."""
 import json
 import os
 from pathlib import Path
@@ -21,9 +21,19 @@ class FileOwnerColdAck(unittest.TestCase):
         owner = OWNER.read_text()
         functions = "\n".join(rust_item(owner, name) for name in
                               ("fn query<", "fn allocate<", "fn reserve(", "fn verify_metadata_writes<"))
+        client = OWNER.with_name("client_read.rs").read_text()
+        sync = [owner[owner.index("pub(super) const CACHE_PAGES:"):
+                      owner.index("pub(super) struct NamespaceResolve")],
+                owner[owner.index("pub(super) const FSYNC_BYTES:"):owner.index("pub(super) const QUERY_BYTES:")],
+                rust_item(owner, "pub(super) enum ResultBody"),
+                rust_item(client, "struct ReadView"), rust_item(client, "impl ReadView")]
+        sync.extend(rust_item(owner, name) for name in
+                    ("fn sync_file<", "fn read_inode<", "fn read_data<", "fn verify_frozen_result<"))
         harness = TEMPLATE.read_text().replace(
             "FIXTURE_PATH", json.dumps(str(CORE / "tests/file_transactions_v1.rs"))
-        ).replace("// OWNER_FUNCTIONS", functions)
+        ).replace("// OWNER_FUNCTIONS", functions).replace(
+            "// NATIVE_SYNC", "\n".join(sync)
+        ).replace("// CLIENT_WRITE", rust_item(client, "fn prepare_write("))
         with tempfile.TemporaryDirectory(prefix="cyx-file-cold-ack-") as tmp:
             root = Path(tmp)
             (root / "harness.rs").write_text(harness)
@@ -36,8 +46,10 @@ class FileOwnerColdAck(unittest.TestCase):
             )
             result = subprocess.run(
                 [os.environ.get("CARGO", "cargo"), "test", "--offline", "--manifest-path",
-                 str(root / "Cargo.toml"), "--lib", "--", "--exact", "retained_ack_cuts"],
+                 str(root / "Cargo.toml"), "--lib", "--", "--exact", "retained_ack_cuts",
+                 "native_sync::sparse_prefixes"],
                 cwd=ROOT, capture_output=True, text=True, timeout=480,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("test retained_ack_cuts ... ok", result.stdout)
+            self.assertIn("test native_sync::sparse_prefixes ... ok", result.stdout)

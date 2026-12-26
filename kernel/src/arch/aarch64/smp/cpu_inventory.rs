@@ -4,14 +4,17 @@
 #![forbid(unsafe_code)]
 
 use core::sync::atomic::{AtomicU64, Ordering};
-use cyxia_contracts::{BootInfo, CPU_CAPACITY, RegionKind};
+use cyxia_contracts::{
+    BootInfo, CPU_CAPACITY, RegionKind, VirtioMmioResource,
+    virtio::{Deployment, Registration, VirtioFunction},
+};
 use cyxia_kernel_core::security::hal_capability_v040::{
     AdmissionState, Affinity, CpuId, CpuRecord, EligibilityQuery, FeatureReport, FeatureSet,
     HAL_CAPABILITY_MODEL_VERSION, HalError, HealthState, OnlineState, PlatformId, TopologyView,
 };
 
 const AFFINITY: u64 = 0x0000_00ff_00ff_ffff;
-const VIRT: PlatformId = PlatformId::new(u64::from_be_bytes(*b"arm-virt"));
+pub(crate) const VIRT: PlatformId = PlatformId::new(u64::from_be_bytes(*b"arm-virt"));
 const CONTEXT: FeatureSet = FeatureSet::SCALAR
     .union(FeatureSet::FP)
     .union(FeatureSet::SIMD);
@@ -32,6 +35,8 @@ pub(crate) struct BootCpu {
 pub(crate) struct BootDevice {
     pub(crate) topology: u64,
     pub(crate) irq: u32,
+    index: usize,
+    len: u64,
 }
 
 pub(crate) struct BootInventory {
@@ -43,6 +48,9 @@ pub(crate) struct BootInventory {
     // followed by 8 feature bits and the nonzero order of enrollment.
     rows: [AtomicU64; CPU_CAPACITY],
     devices: [AtomicU64; 32],
+    // Driver handoff is later than DTB publication. Each successful cold
+    // binding records the exact modern MMIO vendor and device once.
+    functions: [AtomicU64; 32],
     published: AtomicU64,
 }
 
@@ -53,6 +61,7 @@ impl BootInventory {
             frequency: AtomicU64::new(0),
             rows: [const { AtomicU64::new(0) }; CPU_CAPACITY],
             devices: [const { AtomicU64::new(0) }; 32],
+            functions: [const { AtomicU64::new(0) }; 32],
             published: AtomicU64::new(0),
         }
     }
@@ -157,14 +166,7 @@ impl BootInventory {
                 return false;
             }
         }
-        let mut records = [CpuRecord {
-            cpu: CpuId::new(0),
-            generation: 0,
-            online: OnlineState::Online,
-            health: HealthState::Healthy,
-            admission: AdmissionState::Admitted,
-            features: FeatureReport::Unknown,
-        }; CPU_CAPACITY];
+        let mut records = [CpuRecord::UNOBSERVED; CPU_CAPACITY];
         let mut observed = 0u64;
         for (slot, cpu) in records[..count].iter_mut().enumerate() {
             let row = self.rows[slot].load(Ordering::Acquire);
@@ -178,9 +180,7 @@ impl BootInventory {
                 return false;
             }
             observed |= 1 << index;
-            cpu.cpu = CpuId::new(slot as u32);
-            cpu.generation = row >> 48;
-            cpu.features = FeatureReport::Known(FeatureSet::from_bits((row >> 40) & 255));
+            *cpu = Self::record(slot, row);
         }
         // Sealing is the next event after the last enrollment. Hotplug and
         // replacing a live topology would require a separate reader drain.
@@ -213,8 +213,10 @@ impl BootInventory {
             return false;
         }
         for (row, device) in self.devices.iter().zip(devices) {
+            // The validated virt window fits 32 address bits, 10 SPI bits
+            // and 22 span bits. Preserve the complete resource for binding.
             row.store(
-                device.base.0 | u64::from(device.irq) << 32,
+                device.base.0 | u64::from(device.irq) << 32 | device.len << 42,
                 Ordering::Relaxed,
             );
         }
@@ -245,18 +247,101 @@ impl BootInventory {
         self.lookup(slot, mpidr, 0)
     }
 
+    fn record(slot: usize, row: u64) -> CpuRecord {
+        CpuRecord {
+            cpu: CpuId::new(slot as u32),
+            generation: row >> 48,
+            online: OnlineState::Online,
+            health: HealthState::Healthy,
+            admission: AdmissionState::Admitted,
+            features: FeatureReport::Known(FeatureSet::from_bits((row >> 40) & 255)),
+        }
+    }
+
+    /// Return the exact observation used for the signed CPU filter. The
+    /// IRQ owner can narrow it for routing without changing this boot row.
+    pub(crate) fn irq_record(
+        &self,
+        slot: usize,
+        mpidr: u64,
+        expected: BootCpu,
+    ) -> Option<CpuRecord> {
+        if self.irq(slot, mpidr)? != expected {
+            return None;
+        }
+        Some(Self::record(slot, self.rows[slot].load(Ordering::Relaxed)))
+    }
+
     // Cold queue binding only. No MMIO or queue operations are performed.
     pub(crate) fn device(&self, base: u64) -> Option<BootDevice> {
         let topology = self.published.load(Ordering::Acquire) >> 16;
         if topology == 0 || base == 0 {
             return None;
         }
-        self.devices.iter().find_map(|entry| {
+        self.devices.iter().enumerate().find_map(|(index, entry)| {
             let row = entry.load(Ordering::Relaxed);
             (row & u64::from(u32::MAX) == base).then_some(BootDevice {
                 topology,
-                irq: (row >> 32) as u32,
+                irq: ((row >> 32) & 1023) as u32,
+                index,
+                len: row >> 42,
             })
         })
+    }
+
+    pub(crate) fn matches_resource(&self, resource: VirtioMmioResource) -> bool {
+        self.device(resource.base.0)
+            .is_some_and(|slot| slot.irq == resource.irq && slot.len == resource.len)
+    }
+
+    fn function_id(function: VirtioFunction) -> Option<u64> {
+        match function {
+            VirtioFunction::Mmio {
+                version: 2,
+                vendor,
+                device,
+            } if device != 0 => Some(u64::from(vendor) << 32 | u64::from(device)),
+            _ => None,
+        }
+    }
+
+    // Only the permanent binding path calls this, after the driver's
+    // successful exclusive claim and second read of the same bus header.
+    pub(crate) fn bind_device(
+        &self,
+        resource: VirtioMmioResource,
+        function: VirtioFunction,
+        registration: Registration,
+        deployment: Deployment,
+    ) -> bool {
+        let Some(slot) = self.device(resource.base.0) else {
+            return false;
+        };
+        let Some(id) = Self::function_id(function) else {
+            return false;
+        };
+        slot.irq == resource.irq
+            && slot.len == resource.len
+            && registration.admit(deployment).is_ok()
+            && registration.recheck(function).is_ok()
+            && self.functions[slot.index]
+                .compare_exchange(0, id, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+    }
+
+    // The read-only probe may only touch an already bound aperture. A
+    // changed identity never replaces the original DMA/reset obligation.
+    pub(crate) fn authorized_device(
+        &self,
+        base: u64,
+        device: u32,
+        probe: impl FnOnce() -> Option<VirtioFunction>,
+    ) -> Option<BootDevice> {
+        let slot = self.device(base)?;
+        let expected = self.functions[slot.index].load(Ordering::Acquire);
+        if expected == 0 || expected as u32 != device {
+            return None;
+        }
+        (Self::function_id(probe()?)? == expected).then_some(slot)
     }
 }

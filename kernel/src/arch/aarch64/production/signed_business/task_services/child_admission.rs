@@ -54,3 +54,42 @@ pub(super) fn admit(
     }
     result
 }
+
+/// Validate the installed grants again after the parent has yielded or
+/// blocked. Only a live dispatch for this exact child may enter EL0.
+pub(super) fn check_entry(
+    scheduler: &Scheduler,
+    caller: ObjectKey,
+    child: ThreadSpec,
+    placement: CpuLayout,
+) -> Result<(), Error> {
+    let cpu = usize::from(child.cpu);
+    let bit = 1u64.checked_shl(u32::from(child.cpu)).ok_or(Error::Range)?;
+    let current = scheduler.active(cpu).ok_or(Error::Stale)?;
+    let parent = scheduler.live_thread_spec(caller)?;
+    if current.thread != child.key
+        || current.core_generation != placement.generation
+        || caller.generation != placement.generation
+        || child.key.generation != caller.generation
+        || child.group.generation != caller.generation
+        || scheduler.dispatch_stopped(current)?
+        || scheduler.live_thread_spec(child.key)? != child
+    {
+        return Err(Error::Stale);
+    }
+    if current.reason == DispatchReason::Service
+        || current.group != child.group
+        || current.cpu != child.cpu
+        || current.reserved_ns == 0
+        || current.reserved_ns > child.budget_ns
+        || parent.group != child.group
+        || parent.cpu != child.cpu
+        || parent.allowed_mask & bit == 0
+        || placement.business_mask & placement.healthy_mask & bit == 0
+        || child.allowed_mask != bit
+        || caller.id == child.key.id
+    {
+        return Err(Error::Auth);
+    }
+    Ok(())
+}

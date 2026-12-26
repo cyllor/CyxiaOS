@@ -1,0 +1,297 @@
+#![allow(dead_code)]
+mod native {
+    use cyxia_arch_aarch64::mmu;
+    use cyxia_contracts::{PagePermissions, PhysAddr};
+    use cyxia_kernel_core::{
+        frame_meta_v0199::{FrameMeta, Owner as FrameOwner, RuntimePool},
+        security::Error as FrameError,
+    };
+    use cyxia_prototype::domains::{Error, ObjectKey, tasks::*};
+    use std::cell::{Cell, RefCell};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    const PAGES: usize = 4;
+    const TABLE_PAGES: usize = 1;
+    const CODE_PAGES: usize = 1;
+    const OBJECT: ObjectKey = ObjectKey {
+        id: 2,
+        generation: 5,
+    };
+    static CACHE_EPOCH: AtomicU64 = AtomicU64::new(1);
+    const BASE: u64 = 0x4400_0000;
+    fn aliases() -> [u64; PAGES] {
+        std::array::from_fn(|index| {
+            direct_leaf(
+                frame_phys(index).unwrap(),
+                index >= TABLE_PAGES + CODE_PAGES,
+            )
+            .unwrap()
+        })
+    }
+    fn synchronize() {
+        SYNCS.set(SYNCS.get() + 1);
+    }
+    fn pool() -> Option<RuntimePool<'static>> {
+        let rows = Box::leak(Box::new([FrameMeta::ZERO; PAGES]));
+        Some(RuntimePool::initialize(rows, BASE, TABLE_PAGES + CODE_PAGES).unwrap())
+    }
+    mod cpu {
+        pub fn slot() -> usize {
+            0
+        }
+    }
+    fn now_ns() -> u64 {
+        0
+    }
+    type Load = fn(ObjectKey, u64, &mut [u8; 4096]) -> Result<(), Error>;
+    struct State {
+        memory: Memory<PAGES, 512>,
+        cache_epoch: u64,
+        tasks: (),
+        remote: Option<()>,
+        load_cache: Option<Load>,
+        validate_file: Option<fn(ObjectKey) -> Result<(), Error>>,
+        frame_meta: Option<RuntimePool<'static>>,
+    }
+    thread_local! {
+        static STATE:RefCell<State>=RefCell::new({
+            let mut memory=Memory::new(); memory.reserve_frames(0,2).unwrap();
+            State{memory,cache_epoch:1,tasks:(),remote:None,load_cache:Some(load),validate_file:Some(validate),frame_meta:pool()}
+        });
+        static DATA: RefCell<Box<[[u8;4096];PAGES]>>=RefCell::new(Box::new([[0;4096];PAGES]));
+        static LEAVES: Cell<[u64;PAGES]>=Cell::new(aliases());
+        static USER: Cell<[u64;512]>=Cell::new([0;512]);
+        static SYNCS: Cell<u32>=Cell::new(0);
+        static READS:Cell<usize>=Cell::new(0);
+        static REVOKE_ON_COPY:Cell<bool>=Cell::new(false);
+    }
+    fn locked<R>(f: impl FnOnce(&mut State) -> Result<R, Error>) -> Result<R, Error> {
+        STATE.with(|s| f(&mut s.borrow_mut()))
+    }
+    fn validate(o: ObjectKey) -> Result<(), Error> {
+        if o == OBJECT {
+            Ok(())
+        } else {
+            Err(Error::Auth)
+        }
+    }
+    fn load(o: ObjectKey, n: u64, out: &mut [u8; 4096]) -> Result<(), Error> {
+        // This borrow fails if the real cache reader invokes a blocking
+        // loader while retaining the owner gate.
+        locked(|_| Ok(()))?;
+        READS.set(READS.get() + 1);
+        out.fill(n as u8);
+        if n == 99 {
+            invalidate_file(o)
+        }
+        Ok(())
+    }
+    fn frame_phys(f: usize) -> Result<u64, Error> {
+        Ok(BASE + f as u64 * 4096)
+    }
+    fn ram_leaf(pa: u64) -> Result<*mut u64, Error> {
+        let slot = ((pa - BASE) / 4096) as usize;
+        assert!(slot < PAGES);
+        Ok(LEAVES.with(|a| unsafe { a.as_ptr().cast::<u64>().add(slot) }))
+    }
+    fn frame_ptr(f: usize) -> Result<*mut u8, Error> {
+        if REVOKE_ON_COPY.replace(false) {
+            invalidate_file(OBJECT)
+        }
+        Ok(DATA.with(|d| d.borrow_mut()[f].as_mut_ptr()))
+    }
+    struct Pages<'a> {
+        tasks: &'a (),
+        remote: Option<()>,
+        load: Option<Load>,
+        frame_meta: &'a mut Option<RuntimePool<'static>>,
+    }
+    impl Pages<'_> {
+        // POOL
+        fn entry(&self, owner: ObjectKey, address: u64) -> Result<*mut u64, Error> {
+            validate(owner)?;
+            let page = (address / 4096) as usize;
+            assert!(page < 512);
+            Ok(USER.with(|a| unsafe { a.as_ptr().cast::<u64>().add(page) }))
+        }
+    }
+    // PAGES
+
+    #[test]
+    fn capacity_miss_evicts_one_clean_frame_then_anonymous_fault_evicts_one_more() {
+        let mut out = [0; 4096];
+        for n in [1, 2, 2, 3] {
+            cache_read(OBJECT, n, &mut out).unwrap();
+            assert_eq!(out, [n as u8; 4096]);
+        }
+        assert_eq!(READS.get(), 3);
+        locked(|s| {
+            assert_eq!(s.memory.stats().reclaimed_pages, 1);
+            s.memory.register_owner(OBJECT, 1)?;
+            s.memory.reserve(OBJECT, 0x10000, 1, true)?;
+            let mut p = Pages {
+                tasks: &s.tasks,
+                remote: None,
+                load: None,
+                frame_meta: &mut s.frame_meta,
+            };
+            let frame = fault_page(&mut s.memory, OBJECT, 0x10000, true, &mut p)?;
+            DATA.with(|d| assert_eq!(d.borrow()[frame], [0; 4096]));
+            assert_eq!(s.memory.stats().reclaimed_pages, 2);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn stale_copy_and_missing_direct_alias_fail_without_leaking_cache_holds() {
+        let mut out = [0; 4096];
+        cache_read(OBJECT, 5, &mut out).unwrap();
+        let mut broken = aliases();
+        broken[2] = 0;
+        LEAVES.set(broken);
+        assert_eq!(cache_read(OBJECT, 5, &mut out), Err(Error::Conflict));
+        LEAVES.set(aliases());
+        REVOKE_ON_COPY.set(true);
+        assert_eq!(cache_read(OBJECT, 5, &mut out), Err(Error::Stale));
+        assert_eq!(out, [0; 4096]);
+        assert_eq!(cache_read(OBJECT, 99, &mut out), Err(Error::Stale));
+        locked(|s| {
+            synchronize_cache(s);
+            let mut p = Pages {
+                tasks: &s.tasks,
+                remote: None,
+                load: None,
+                frame_meta: &mut s.frame_meta,
+            };
+            assert_eq!(s.memory.reclaim_step(0, 0, &mut p)?.released, 1);
+            assert_eq!(s.memory.stats().cache_pages, 0);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn protected_slots_reject_staging_and_verified_cold_bytes_reach_cpu_frame() {
+        use memory_cold::*;
+        let mut m = Memory::<PAGES>::new();
+        m.reserve_frames(0, 2).unwrap();
+        m.register_owner(OBJECT, 1).unwrap();
+        let mut p = Pages {
+            tasks: &(),
+            remote: None,
+            load: None,
+            frame_meta: &mut pool(),
+        };
+        let bytes = std::array::from_fn(|i| (i % 241) as u8);
+        assert_eq!(p.copy_staged(0, &bytes), Err(Error::Auth));
+        assert_eq!(p.copy_staged(1, &bytes), Err(Error::Auth));
+        assert_eq!(p.copy_staged(PAGES, &bytes), Err(Error::Auth));
+        let mut cold = ColdRefill::new(ColdResources {
+            target_pages: 1,
+            metadata: 1,
+            io: 1,
+            notifications: 1,
+        });
+        let k = ColdKey {
+            backing_id: 1,
+            backing_gen: 1,
+            slot_id: 2,
+            slot_gen: 7,
+            version: 3,
+        };
+        cold.insert_resident(k, 54).unwrap();
+        cold.prepare_evict(
+            k,
+            ColdEvictProof {
+                backing_complete: true,
+                refill_and_stop_guaranteed: true,
+            },
+        )
+        .unwrap();
+        let write = cold.begin_writeback(k).unwrap();
+        cold.commit_writeback(write).unwrap();
+        cold.publish_nonresident(write).unwrap();
+        let map = m
+            .reserve_cold(OBJECT, 0x20000, true, k, 5, &mut cold)
+            .unwrap();
+        let ticket = cold.start_read(k).unwrap();
+        let stage = cold.complete_staged_read(ticket, 54, &bytes).unwrap();
+        let f = m
+            .restore_staged_cold(map, &stage, &mut cold, &mut p)
+            .unwrap();
+        DATA.with(|d| assert_eq!(d.borrow()[f], bytes));
+        m.unmap_step(OBJECT, 0x20000, 1, &mut p).unwrap();
+        DATA.with(|d| assert_eq!(d.borrow()[f], [0; 4096]));
+    }
+
+    #[test]
+    fn private_growth_uses_native_frame_ownership_pin_and_revoke() {
+        use residency_v040::*;
+        let mut model = ResidencyModel::new();
+        model.register_cpu_domain(1, 2).unwrap();
+        let grant = PrivateCpuGrant {
+            owner: OBJECT,
+            version: KVVersion {
+                principal: OBJECT.id,
+                key: 1,
+                version: 7,
+                generation: 1,
+                length: 8192,
+                mode: AccessMode::ReadWrite,
+            },
+            target: 1,
+            base: 0x20000,
+            layout_generation: 3,
+            authority_generation: 5,
+        };
+        model.register_version(grant.version).unwrap();
+        let mut m = Memory::<PAGES>::new();
+        m.reserve_frames(0, 2).unwrap();
+        m.register_owner(OBJECT, 2).unwrap();
+        let mut p = Pages {
+            tasks: &(),
+            remote: None,
+            load: None,
+            frame_meta: &mut pool(),
+        };
+        let mut verify = |g: &PrivateCpuGrant, delta| {
+            assert_eq!(*g, grant);
+            assert_eq!(delta, 1);
+            Ok(())
+        };
+        model
+            .grow_private_cpu(grant, 0, 1, &mut m, &mut p, &mut verify)
+            .unwrap();
+        model
+            .grow_private_cpu(grant, 1, 4097, &mut m, &mut p, &mut verify)
+            .unwrap();
+        assert_eq!(LEAVES.get()[2..], [0, 0]);
+        for f in [2, 3] {
+            assert_eq!(
+                USER.get()[30 + f],
+                mmu::encode_user_leaf(PhysAddr(frame_phys(f).unwrap()), true, false).unwrap()
+            );
+        }
+        assert_eq!(direct_data_frame(2), Err(Error::Conflict));
+        let pin = p
+            .frames()
+            .unwrap()
+            .pin(frame_phys(2).unwrap(), frame_owner(OBJECT).unwrap())
+            .unwrap();
+        assert_eq!(
+            model.close_private_cpu(grant, 2, &mut m, &mut p),
+            Err(Error::Busy)
+        );
+        assert_eq!(USER.get()[33], 0);
+        assert_ne!(USER.get()[32], 0);
+        assert_eq!(m.owner_pages(OBJECT), Ok(1));
+        assert_eq!(model.domain_usage(1).unwrap().residency_pages, 1);
+        p.frames().unwrap().unpin(pin).unwrap();
+        model.close_private_cpu(grant, 2, &mut m, &mut p).unwrap();
+        assert_eq!(USER.get()[32], 0);
+        assert_eq!(LEAVES.get(), aliases());
+        assert_eq!(SYNCS.get(), 8);
+        assert_eq!(model.domain_usage(1).unwrap().residency_pages, 0);
+        m.unregister_owner(OBJECT).unwrap();
+    }
+}

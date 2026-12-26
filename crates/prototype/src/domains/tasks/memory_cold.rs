@@ -128,6 +128,14 @@ pub struct ColdReadTicket {
     pub read: u64,
 }
 
+/// Immutable bytes borrowed from the same trusted I/O completion across
+/// independent mapping installs. Only a live completed read can issue it.
+pub struct ColdStagedPage<'a> {
+    pub(super) ticket: ColdReadTicket,
+    pub(super) content: u64,
+    pub(super) bytes: &'a [u8; 4096],
+}
+
 /// Result handed back by the real read owner. `Ready` carries the caller's
 /// content label; `Failed` is an actual read failure and must terminate the
 /// entry, never install a zero page.
@@ -618,6 +626,25 @@ impl ColdRefill {
             return Err(Error::Stale);
         }
         Ok(entry)
+    }
+
+    /// The trusted reader supplies the verified page after physical stop.
+    /// A cancelled last waiter still holds the source for confirm_stop and
+    /// cannot mint an installable view, even with the original ticket.
+    pub fn complete_staged_read<'a>(
+        &mut self,
+        ticket: ColdReadTicket,
+        content: u64,
+        bytes: &'a [u8; 4096],
+    ) -> Result<ColdStagedPage<'a>, Error> {
+        match self.complete_read(ticket, ColdReadOutcome::Ready(content))? {
+            ColdReadCompletion::Ready => Ok(ColdStagedPage {
+                ticket,
+                content,
+                bytes,
+            }),
+            ColdReadCompletion::Held => Err(Error::Busy),
+        }
     }
 
     /// Complete the one real read. A witness from a superseded epoch, read or

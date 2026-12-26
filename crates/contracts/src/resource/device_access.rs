@@ -40,3 +40,23 @@ pub trait AccessReservation {
     fn binding(&self) -> Option<BoundAccess>;
     fn try_bind(&mut self, access: BoundAccess) -> bool;
 }
+
+/// Logical result from the retained submission. Even a successful result
+/// carries no evidence of physical stop, visibility or output validity.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AccessOutcome {
+    Success,
+    Failed,
+    Unknown,
+}
+
+/// Optional return path for an owner holding a specific stop receipt.
+/// The completion owner compares both keys with its retained record before
+/// dispatch. The buffer owner still checks stop, revoke and visibility.
+pub trait AccessSettlement {
+    type Output;
+
+    fn binding(&self) -> BoundAccess;
+    fn completion_sequence(&self) -> u64;
+    fn settle(self, outcome: AccessOutcome) -> Self::Output;
+}

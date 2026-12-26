@@ -42,8 +42,11 @@
 
 use super::cost_observation_v040::{MeasurementWindow, Quality, ScopeId};
 
+#[path = "energy_policy_v040/experience.rs"]
+mod experience;
 #[path = "energy_policy_v040/group_power.rs"]
 mod group_power;
+pub use experience::{EnergyObservation, ModeExperience};
 pub use group_power::{GroupError, GroupPower, TransitionSupply};
 
 /// Version of this source-level candidate model (not a wire/ABI version).

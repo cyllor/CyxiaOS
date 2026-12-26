@@ -361,6 +361,41 @@ impl EvidenceLedger {
         self.last_ns = now_ns;
         Ok(AdviceResult::Finalized)
     }
+    /// Read-only join with the supervisor's original terminal receipt.
+    /// A valid decision sidecar alone does not prove retained custody.
+    pub(super) fn check_outcome(
+        &self,
+        actor: Identity,
+        advice: &[u8; ADVICE_BYTES],
+        disposition: &[u8; DISPOSITION_BYTES],
+    ) -> Result<(), Error> {
+        if actor != self.supervisor {
+            return Err(Error::Denied);
+        }
+        let d = AdviceDispositionV1::decode(disposition)?;
+        let key = AdviceKey {
+            boot_epoch: d.boot_epoch,
+            advisor_epoch: d.advisor_epoch,
+            advice_seq: d.advice_seq,
+        };
+        let row = self
+            .rows
+            .iter()
+            .flatten()
+            .find(|row| row.key == key)
+            .ok_or(Error::Stale)?;
+        if !row.has_terminal {
+            return Err(Error::NotReady);
+        }
+        if !matches!(d.state, 1 | 2)
+            || row.advice_wire != *advice
+            || row.disposition_wire != *disposition
+        {
+            return Err(Error::Denied);
+        }
+        Ok(())
+    }
+
     /// Release a terminal slot only after the independent EL1 evidence
     /// owner verifies external custody of the exact admitted and disposition
     /// bytes (and, for a decision-bearing disposition, the linked registered

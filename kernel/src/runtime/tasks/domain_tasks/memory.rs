@@ -178,14 +178,33 @@ impl Pages<'_> {
         }
     }
 }
+// Only the ordinary allocator's data slots with their direct alias intact
+// may be initialized or read by the synchronized cache/staging owner.
+fn direct_data_frame(frame: usize) -> Result<*mut u8, Error> {
+    cyxia_kernel_core::security::memory::authorize_data_frame_slot(
+        frame,
+        TABLE_PAGES + CODE_PAGES,
+        PAGES,
+    )
+    .map_err(|_| Error::Auth)?;
+    let physical = frame_phys(frame)?;
+    if unsafe { ram_leaf(physical)?.read_volatile() } != direct_leaf(physical, true)? {
+        return Err(Error::Conflict);
+    }
+    frame_ptr(frame)
+}
+impl StagedPageBackend for Pages<'_> {
+    fn copy_staged(&mut self, frame: usize, bytes: &[u8; 4096]) -> Result<(), Error> {
+        // SAFETY: Memory exclusively owns this unpublished frame. The
+        // completed staging page is borrowed only for this synchronous copy.
+        unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), direct_data_frame(frame)?, 4096) };
+        Ok(())
+    }
+}
 impl MemoryBackend for Pages<'_> {
     fn zero(&mut self, frame: usize) -> Result<(), Error> {
-        let physical = frame_phys(frame)?;
-        if unsafe { ram_leaf(physical)?.read_volatile() } != direct_leaf(physical, true)? {
-            return Err(Error::Conflict);
-        }
         unsafe {
-            core::ptr::write_bytes(frame_ptr(frame)?, 0, 4096);
+            core::ptr::write_bytes(direct_data_frame(frame)?, 0, 4096);
         }
         Ok(())
     }
@@ -270,10 +289,18 @@ impl MemoryBackend for Pages<'_> {
     }
     fn load_cache(&mut self, object: ObjectKey, page: u64, frame: usize) -> Result<(), Error> {
         let load = self.load.ok_or(Error::NotReady)?;
-        unsafe { load(object, page, &mut *frame_ptr(frame)?.cast::<[u8; 4096]>()) }
+        unsafe {
+            load(
+                object,
+                page,
+                &mut *direct_data_frame(frame)?.cast::<[u8; 4096]>(),
+            )
+        }
     }
-    fn drop_cache(&mut self, _: CacheHandle) -> Result<(), Error> {
-        Ok(())
+    fn drop_cache(&mut self, h: CacheHandle) -> Result<(), Error> {
+        // The loader is synchronous. Never certify reuse of an unexpectedly
+        // unmapped direct alias, including after a failed staging copy.
+        direct_data_frame(h.frame).map(|_| ())
     }
 }
 pub(super) fn fault_page(
@@ -285,7 +312,7 @@ pub(super) fn fault_page(
 ) -> Result<usize, Error> {
     match memory.fault(owner, address, write, backend) {
         Err(Error::Capacity) => {
-            memory.reclaim_step(1, now_ns(), backend)?;
+            memory.reclaim_for_fault(now_ns(), backend)?;
             memory.fault(owner, address, write, backend)
         }
         result => result,
@@ -566,28 +593,18 @@ pub(super) fn synchronize_cache(s: &mut State) -> u64 {
     }
     epoch
 }
-struct Staged<'a> {
-    bytes: &'a [u8; 4096],
-}
-impl MemoryBackend for Staged<'_> {
-    fn zero(&mut self, _: usize) -> Result<(), Error> {
-        Err(Error::Unsupported)
-    }
-    fn map(&mut self, _: ObjectKey, _: u64, _: usize, _: bool) -> Result<(), Error> {
-        Err(Error::Unsupported)
-    }
-    fn revoke(&mut self, _: ObjectKey, _: u64, _: usize) -> Result<(), Error> {
-        Err(Error::Unsupported)
-    }
-    fn load_cache(&mut self, _: ObjectKey, _: u64, frame: usize) -> Result<(), Error> {
-        unsafe {
-            core::ptr::copy_nonoverlapping(self.bytes.as_ptr(), frame_ptr(frame)?, 4096);
-        }
-        Ok(())
-    }
-    fn drop_cache(&mut self, _: CacheHandle) -> Result<(), Error> {
-        Ok(())
-    }
+fn copy_cached(
+    memory: &mut Memory<PAGES, 512>,
+    h: CacheHandle,
+    out: &mut [u8; 4096],
+) -> Result<(), Error> {
+    memory.hold_cache(h)?;
+    let copied = direct_data_frame(h.frame).map(|source| {
+        // SAFETY: the protected cache hold lasts through the complete copy.
+        unsafe { core::ptr::copy_nonoverlapping(source, out.as_mut_ptr(), 4096) };
+    });
+    memory.release_cache(h)?;
+    copied
 }
 pub fn cache_read(object: ObjectKey, page: u64, out: &mut [u8; 4096]) -> Result<(), Error> {
     if cpu::slot() != 0 {
@@ -609,11 +626,7 @@ pub fn cache_read(object: ObjectKey, page: u64, out: &mut [u8; 4096]) -> Result<
             return Err(Error::Stale);
         }
         if let Some(h) = s.memory.lookup_cache(object, page, now_ns())? {
-            s.memory.hold_cache(h)?;
-            unsafe {
-                core::ptr::copy_nonoverlapping(frame_ptr(h.frame)?, out.as_mut_ptr(), 4096);
-            }
-            s.memory.release_cache(h)?;
+            copy_cached(&mut s.memory, h, out)?;
             Ok(true)
         } else {
             Ok(false)
@@ -623,6 +636,7 @@ pub fn cache_read(object: ObjectKey, page: u64, out: &mut [u8; 4096]) -> Result<
         return if CACHE_EPOCH.load(Ordering::Acquire) == epoch {
             Ok(())
         } else {
+            out.fill(0);
             Err(Error::Stale)
         };
     }
@@ -635,17 +649,23 @@ pub fn cache_read(object: ObjectKey, page: u64, out: &mut [u8; 4096]) -> Result<
         if synchronize_cache(s) != epoch {
             return Err(Error::Stale);
         }
-        let h = s
-            .memory
-            .cache_page(object, page, now_ns(), &mut Staged { bytes: &bytes })?;
-        s.memory.hold_cache(h)?;
-        unsafe {
-            core::ptr::copy_nonoverlapping(frame_ptr(h.frame)?, out.as_mut_ptr(), 4096);
-        }
-        s.memory.release_cache(h)?;
+        let h = s.memory.cache_staged_page(
+            object,
+            page,
+            now_ns(),
+            &bytes,
+            &mut Pages {
+                tasks: &s.tasks,
+                remote: s.remote,
+                load: None,
+                frame_meta: &mut s.frame_meta,
+            },
+        )?;
+        copy_cached(&mut s.memory, h, out)?;
         if CACHE_EPOCH.load(Ordering::Acquire) == epoch {
             Ok(())
         } else {
+            out.fill(0);
             Err(Error::Stale)
         }
     })

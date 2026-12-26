@@ -2,11 +2,22 @@
 //! The exclusive borrow serializes close with bind without a second ledger.
 
 use super::*;
-use cyxia_contracts::device_access::{AccessIntent, AccessReservation};
+use cyxia_contracts::device_access::{
+    AccessIntent, AccessOutcome, AccessReservation, AccessSettlement,
+};
 
 pub struct DeviceAccess<'a> {
     model: &'a mut ResidencyModel,
     index: usize,
+}
+
+/// A stop owner borrows the bound row through the F08 completion check.
+/// The sequence is from the callback, never inferred from a submit ID.
+pub struct DeviceRetirement<'a> {
+    access: DeviceAccess<'a>,
+    binding: BoundAccess,
+    sequence: u64,
+    proof: BufferRetireProof,
 }
 
 impl ResidencyModel {
@@ -44,6 +55,64 @@ impl ResidencyModel {
             return Err(ResidencyError::Unsupported);
         }
         Ok(DeviceAccess { model: self, index })
+    }
+
+    /// Attach independently observed stop and visibility evidence to the
+    /// original binding. No accounting changes until F08 settles the row.
+    pub fn access_retirement(
+        &mut self,
+        view: &BufferView,
+        binding: BoundAccess,
+        sequence: u64,
+        proof: BufferRetireProof,
+    ) -> Result<DeviceRetirement<'_>, ResidencyError> {
+        if sequence == 0 {
+            return Err(ResidencyError::Invalid);
+        }
+        let access = self.access_reservation(view)?;
+        if access.binding() != Some(binding)
+            || proof.map_generation != view.map_generation
+            || proof.lease_generation != view.lease_generation
+        {
+            return Err(ResidencyError::Stale);
+        }
+        Ok(DeviceRetirement {
+            access,
+            binding,
+            sequence,
+            proof,
+        })
+    }
+}
+
+impl AccessSettlement for DeviceRetirement<'_> {
+    type Output = Result<BufferRetireOutcome, ResidencyError>;
+
+    fn binding(&self) -> BoundAccess {
+        self.binding
+    }
+
+    fn completion_sequence(&self) -> u64 {
+        self.sequence
+    }
+
+    fn settle(self, outcome: AccessOutcome) -> Self::Output {
+        let row = self.access.model.buffers[self.access.index].ok_or(ResidencyError::Stale)?;
+        let close = match outcome {
+            AccessOutcome::Success => BufferClose::Complete(self.binding),
+            AccessOutcome::Failed | AccessOutcome::Unknown if row.staged => {
+                BufferClose::AbortStaging(self.binding)
+            }
+            // An in-place writer might have changed the only copy. Stop
+            // alone cannot validate it. Keep the row for explicit disposal.
+            AccessOutcome::Failed | AccessOutcome::Unknown if self.binding.intent.device_writes => {
+                BufferClose::HoldWrites(self.binding)
+            }
+            AccessOutcome::Failed | AccessOutcome::Unknown => BufferClose::Complete(self.binding),
+        };
+        self.access
+            .model
+            .retire_buffer(&row.view, close, self.proof)
     }
 }
 

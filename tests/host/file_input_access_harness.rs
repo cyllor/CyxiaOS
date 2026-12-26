@@ -14,21 +14,36 @@ const READONLY: u64 = 0x70000;
 
 mod domain_tasks {
     use super::*;
+    use core::ops::Range;
+    use cyxia_arch_aarch64::mmu;
+    use cyxia_contracts::{PagePermissions, PhysAddr};
+    use cyxia_kernel_core::{
+        control_plane::Identity,
+        frame_meta_v0199::{FrameMeta, Owner as FrameOwner, RuntimePool},
+        security::{Error as FrameError, syscall::user_copy_span},
+    };
     const TASKS: usize = 1;
     const PAGES: usize = 16;
     const USER_LIMIT: u64 = 0x200000;
     const CLIENT_PACKAGE: u64 = 2;
     const PACKAGE: u64 = 1;
-    const CLIENT_CODE_FRAME: usize = 12;
-    const CODE_FRAME: usize = 11;
-    type Remote = ();
+    const MEMORY_PACKAGE: u64 = 3;
+    const TABLE_PAGES: usize = 1;
+    const CODE_PAGES: usize = 5;
+    const CODE_FRAME: usize = TABLE_PAGES;
+    const CLIENT_CODE_FRAME: usize = CODE_FRAME + 1;
+    const MEMORY_CODE_FRAME: usize = CLIENT_CODE_FRAME;
+    const BASE: u64 = 0x4400_0000;
+    #[derive(Clone, Copy)]
+    struct Remote { key: ObjectKey }
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Life { Waiting, Exiting }
     #[derive(Clone, Copy)]
     struct Task { key: ObjectKey, life: Life, package: u64 }
-    struct State { memory: Memory<PAGES, 512>, tasks: [Task; TASKS], remote: Option<Remote> }
+    struct State { memory: Memory<PAGES, 512>, tasks: [Task; TASKS], remote: Option<Remote>,
+        frame_meta: Option<RuntimePool<'static>> }
     static STATE: Mutex<State> = Mutex::new(State { memory: Memory::new(),
-        tasks: [Task { key: OWNER, life: Life::Waiting, package: CLIENT_PACKAGE }], remote: None });
+        tasks: [Task { key: OWNER, life: Life::Waiting, package: CLIENT_PACKAGE }], remote: None, frame_meta: None });
     struct Page([u8; 4096]);
     static mut POOL: [Page; PAGES] = [const { Page([0; 4096]) }; PAGES];
     pub static GATES: AtomicU64 = AtomicU64::new(0);
@@ -43,17 +58,58 @@ mod domain_tasks {
         tasks.iter().position(|task| task.key == owner).ok_or(Error::Stale)
     }
     fn now_ns() -> u64 { 1000 }
-    struct Pages<'a> { tasks: &'a [Task; TASKS], remote: Option<Remote>, load: Option<()> }
-    impl MemoryBackend for Pages<'_> {
-        fn zero(&mut self, frame: usize) -> Result<(), Error> {
-            unsafe { core::ptr::write_bytes(frame_ptr(frame)?, 0, 4096); }
+    // Only table storage, synchronization and the physical window are host
+    // seams. Production code checks exact AArch64 leaves and RuntimePool pins.
+    static mut ALIASES: [u64; PAGES] = [0; PAGES];
+    static mut USER: [u64; 512] = [0; 512];
+    fn synchronize() {}
+    fn frame_phys(index: usize) -> Result<u64, Error> {
+        if index >= PAGES { return Err(Error::Range); }
+        Ok(BASE + index as u64 * 4096)
+    }
+    fn ram_leaf(pa: u64) -> Result<*mut u64, Error> {
+        let index = (pa.checked_sub(BASE).ok_or(Error::Range)? / 4096) as usize;
+        if index >= PAGES { return Err(Error::Range); }
+        Ok(unsafe { core::ptr::addr_of_mut!(ALIASES).cast::<u64>().add(index) })
+    }
+    mod user {
+        pub fn dynamic_asid() -> u8 { 1 }
+    }
+    mod copy_window {
+        use super::*;
+        fn fragment(pa: u64, owner: Identity, asid: u8, len: usize) -> *mut u8 {
+            assert_eq!((owner.id, owner.generation, asid), (OWNER.id, OWNER.generation, 1));
+            let offset = (pa & 4095) as usize;
+            assert!(offset + len <= 4096);
+            let frame = ((pa - BASE) / 4096) as usize;
+            unsafe { frame_ptr(frame).unwrap().add(offset) }
+        }
+        pub unsafe fn copy_in(pa: u64, owner: Identity, asid: u8, out: &mut [u8]) -> Result<(), FrameError> {
+            let src = fragment(pa, owner, asid, out.len());
+            unsafe { core::ptr::copy_nonoverlapping(src, out.as_mut_ptr(), out.len()) };
             Ok(())
         }
-        fn map(&mut self, _: ObjectKey, _: u64, _: usize, _: bool) -> Result<(), Error> { Ok(()) }
-        fn revoke(&mut self, _: ObjectKey, _: u64, _: usize) -> Result<(), Error> { Ok(()) }
-        fn load_cache(&mut self, _: ObjectKey, _: u64, _: usize) -> Result<(), Error> { Err(Error::NotReady) }
-        fn drop_cache(&mut self, _: CacheHandle) -> Result<(), Error> { Ok(()) }
+        pub unsafe fn copy_out(pa: u64, owner: Identity, asid: u8, input: &[u8]) -> Result<(), FrameError> {
+            let dst = fragment(pa, owner, asid, input.len());
+            unsafe { core::ptr::copy_nonoverlapping(input.as_ptr(), dst, input.len()) };
+            Ok(())
+        }
     }
+    struct Pages<'a> {
+        tasks: &'a [Task; TASKS], remote: Option<Remote>,
+        load: Option<fn(ObjectKey, u64, &mut [u8;4096]) -> Result<(), Error>>,
+        frame_meta: &'a mut Option<RuntimePool<'static>>,
+    }
+    impl Pages<'_> {
+        // POOL
+        fn entry(&self, owner: ObjectKey, address: u64) -> Result<*mut u64, Error> {
+            task_index(self.tasks, owner)?;
+            if address >= USER_LIMIT || !address.is_multiple_of(4096) { return Err(Error::Range); }
+            Ok(unsafe { core::ptr::addr_of_mut!(USER).cast::<u64>().add(address as usize / 4096) })
+        }
+    }
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    // ACCESS
     // MEMORY_BODIES
     // Former public per-probe API, retained only as a negative control after
     // production callers moved into the single memory-only borrow.
@@ -61,16 +117,28 @@ mod domain_tasks {
         with_user_memory(owner, |memory| memory.probe(address, len, write))
     }
     pub fn reset(frame: &Frame, address: u64) {
-        let mut s = STATE.lock().unwrap();
+        let mut guard = STATE.lock().unwrap();
+        let s = &mut *guard;
         s.memory = Memory::new();
         s.tasks[0].life = Life::Waiting;
-        s.memory.reserve_frames(CODE_FRAME, 5).unwrap();
+        let reserved = TABLE_PAGES + CODE_PAGES;
+        s.memory.reserve_frames(0, reserved).unwrap();
+        let rows = Box::leak(Box::new([FrameMeta::ZERO; PAGES]));
+        s.frame_meta = Some(RuntimePool::initialize(rows, BASE, reserved).unwrap());
+        unsafe {
+            USER = [0; 512];
+            for i in 0..PAGES {
+                let pa = frame_phys(i).unwrap();
+                ALIASES[i] = direct_leaf(pa, i >= reserved).unwrap();
+            }
+            USER[16] = mmu::encode_user_leaf(PhysAddr(frame_phys(CLIENT_CODE_FRAME).unwrap()), false, true).unwrap();
+        }
         s.memory.register_owner(OWNER, 8).unwrap();
         s.memory.reserve(OWNER, REQUEST, 1, true).unwrap();
         s.memory.reserve(OWNER, DATA_ADDRESS, 2, true).unwrap();
         s.memory.reserve(OWNER, READONLY, 1, false).unwrap();
         let tasks = s.tasks;
-        let mut backend = Pages { tasks: &tasks, remote: None, load: None };
+        let mut backend = Pages { tasks: &tasks, remote: None, load: None, frame_meta: &mut s.frame_meta };
         let at = if address == 0x10000 { CLIENT_CODE_FRAME } else {
             s.memory.fault(OWNER, address, false, &mut backend).unwrap()
         };
@@ -82,6 +150,7 @@ mod domain_tasks {
     }
     pub fn exiting() { STATE.lock().unwrap().tasks[0].life = Life::Exiting; }
 }
+mod memory_fault_capture { pub const PROFILE: bool = false; }
 struct Context { regs: [u64; 31] }
 struct Pending {
     owner: ObjectKey, address: u64, data_address: u64, data_len: usize,

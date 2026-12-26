@@ -6,19 +6,19 @@
       "dependencies": [
         {
           "path": "kernel/src/arch/aarch64/production/signed_syscalls.rs",
-          "sha256": "c0d6064321d87fc42e8976a70a4d99bdb9d4495bc4c4f6df459e484c1dc4557f"
+          "sha256": "f107a54c0c1e54a1e8b225ed891fe7c2d837e57bac74d7a31df7c508fdb2ae81"
         },
         {
           "path": "crates/kernel-core/src/security/ipc_wait_bridge_v040.rs",
-          "sha256": "c952ec0210ce257d13fc0dbc350928702c6320f1443194cb7db644bf7f37c777"
+          "sha256": "f2eb5abdb20df4f5967c6bfe170a2f281e4f083dffdc23b2965d4bccc0791044"
         },
         {
           "path": "crates/kernel-core/src/security/ipc_wait_v040.rs",
-          "sha256": "39ef1f682aef59cfcf8c8f086d3bf5623e4aef59a31db9f720a704a54e4afcc7"
+          "sha256": "ee977ec985ce6356eed320c9b08c95de4e69811e06b54f92e32f67192bad62d2"
         },
         {
           "path": "crates/kernel-core/src/security/ipc_receive_v3.rs",
-          "sha256": "d9799b135767db8e7d898de7111d6a290810ad68a0a7577d605ba74eb3b3bfde"
+          "sha256": "387fab8eb92b7a371918277e607785d226e3c43958aab3a38f8031d3a8721dac"
         },
         {
           "path": "crates/kernel-core/src/security/mod.rs",
@@ -30,7 +30,7 @@
         },
         {
           "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
-          "sha256": "d24a1d120ab80c5b139012ac08f3de4ba1a95d8fe235ab8e18f7901e78ab3733"
+          "sha256": "f513f1ddaca012d295bcd4eadc79372aaf36534852624d2c95723772e6e2ecc8"
         },
         {
           "path": "kernel/src/arch/aarch64/production/role_loader.rs",
@@ -42,19 +42,19 @@
       "dependencies": [
         {
           "path": "kernel/src/arch/aarch64/production/signed_syscalls.rs",
-          "sha256": "c0d6064321d87fc42e8976a70a4d99bdb9d4495bc4c4f6df459e484c1dc4557f"
+          "sha256": "f107a54c0c1e54a1e8b225ed891fe7c2d837e57bac74d7a31df7c508fdb2ae81"
         },
         {
           "path": "crates/kernel-core/src/security/ipc_wait_bridge_v040.rs",
-          "sha256": "c952ec0210ce257d13fc0dbc350928702c6320f1443194cb7db644bf7f37c777"
+          "sha256": "f2eb5abdb20df4f5967c6bfe170a2f281e4f083dffdc23b2965d4bccc0791044"
         },
         {
           "path": "crates/kernel-core/src/security/ipc_wait_v040.rs",
-          "sha256": "39ef1f682aef59cfcf8c8f086d3bf5623e4aef59a31db9f720a704a54e4afcc7"
+          "sha256": "ee977ec985ce6356eed320c9b08c95de4e69811e06b54f92e32f67192bad62d2"
         },
         {
           "path": "crates/kernel-core/src/security/ipc_receive_v3.rs",
-          "sha256": "d9799b135767db8e7d898de7111d6a290810ad68a0a7577d605ba74eb3b3bfde"
+          "sha256": "387fab8eb92b7a371918277e607785d226e3c43958aab3a38f8031d3a8721dac"
         },
         {
           "path": "crates/kernel-core/src/security/mod.rs",
@@ -66,7 +66,7 @@
         },
         {
           "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
-          "sha256": "d24a1d120ab80c5b139012ac08f3de4ba1a95d8fe235ab8e18f7901e78ab3733"
+          "sha256": "f513f1ddaca012d295bcd4eadc79372aaf36534852624d2c95723772e6e2ecc8"
         },
         {
           "path": "kernel/src/arch/aarch64/production/role_loader.rs",
@@ -94,7 +94,7 @@
         },
         {
           "path": "kernel/src/arch/aarch64/production/signed_control/native.rs",
-          "sha256": "15c2e948aed83e088bd49f7196565010beff9271021fdf8925f6cb3d01dd3847"
+          "sha256": "8fffca41dad05367ab2c5df1f686018756884c11198e8848f6a6e30e558e0914"
         },
         {
           "path": "kernel/src/arch/aarch64/production/signed_control.rs",
@@ -102,7 +102,7 @@
         },
         {
           "path": "crates/kernel-core/src/control_plane/snapshot_store_v3.rs",
-          "sha256": "b334972b5ec03948ce95e88e33d0e0fb0e9bfab858a06033b69b9eef67495c18"
+          "sha256": "5fb832a22bd9554d4949f17192dcc79ecc8e160e0d37f77d5220b6b8e389fe75"
         },
         {
           "path": "kernel/Cargo.toml",
@@ -114,7 +114,7 @@
         },
         {
           "path": "kernel/src/arch/aarch64/production/signed_resident.rs",
-          "sha256": "d24a1d120ab80c5b139012ac08f3de4ba1a95d8fe235ab8e18f7901e78ab3733"
+          "sha256": "f513f1ddaca012d295bcd4eadc79372aaf36534852624d2c95723772e6e2ecc8"
         },
         {
           "path": "kernel/src/arch/aarch64/production/role_loader.rs",

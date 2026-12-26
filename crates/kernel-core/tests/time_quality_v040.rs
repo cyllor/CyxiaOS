@@ -876,3 +876,33 @@ fn restored_quality_is_bound_to_the_owner_sample_and_never_refreshes_its_end() {
         .unwrap();
     assert_eq!(clock.read_ns(3).unwrap().valid_until_ns(), Some(21));
 }
+
+#[test]
+fn signed_observation_keeps_the_counter_rate_and_watermark_across_gaps() {
+    let mut clock = None;
+    let read = |ns, epoch, frequency, virtual_counter| {
+        clock_v3_domain(frequency)
+            .unwrap()
+            .read_ns(ns)
+            .in_signed_boot(epoch, virtual_counter)
+            .unwrap()
+    };
+    let first = read(90, 10, 1000, false);
+    assert_eq!(ClockReader::observe_signed(&mut clock, first), Ok(first));
+    for stale in [
+        read(80, 10, 1000, false),
+        read(100, 10, 999, false),
+        read(100, 10, 1000, true),
+        read(100, 9, 1000, false),
+        calibrated(A, 11, 1, 10).read_ns(100),
+        read_clock_quality_v3(9, 1000).unwrap(),
+    ] {
+        assert!(ClockReader::observe_signed(&mut clock, stale).is_err());
+        assert_eq!(clock.as_ref().unwrap().last_ns(), Some(90));
+    }
+    let next = read(3, 11, 900, true);
+    assert_eq!(ClockReader::observe_signed(&mut clock, next), Ok(next));
+    assert_eq!(next.quality(), TimeQuality::Unknown);
+    assert!(ClockReader::observe_signed(&mut clock, first).is_err());
+    assert_eq!(clock.unwrap().last_ns(), Some(3));
+}

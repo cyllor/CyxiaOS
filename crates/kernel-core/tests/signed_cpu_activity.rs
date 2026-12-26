@@ -119,17 +119,46 @@ fn stopped_guest_report_is_invalidated_on_gaps_and_keeps_coverage() {
         core::mem::size_of_val(&activity::REPORT)
     );
     let mut feedback = activity::Feedback::default();
-    assert!(feedback.update(1, Some(sample(100, 80, 20, 30)), false, false));
+    assert!(feedback.update(1, 100, Some(sample(100, 80, 20, 30)), false, false));
     assert_eq!(&report()[..4], &[1, 1, 1, 1]);
-    assert!(feedback.update(2, Some(sample(150, 120, 37, 44)), false, false));
+    assert!(feedback.update(2, 150, Some(sample(150, 120, 37, 44)), false, false));
     assert_eq!(
         report(),
         [
             2, 2, 1, 1, 17, 62_500_000, 100, 150, 40, 17, 14, 9, 0, 1, 1, 1
         ]
     );
-    assert!(!feedback.update(3, Some(sample(200, 130, 40, 45)), false, false));
+    assert!(!feedback.update(3, 200, Some(sample(200, 130, 40, 45)), false, false));
     assert_eq!(&report()[..4], &[2, 3, 1, 0]);
-    assert!(feedback.update(4, None, false, false));
+    assert!(feedback.update(4, 222, None, false, false));
     assert_eq!(&report()[..4], &[1, 4, 2, 1]);
+
+    // A new boot gets a new baseline. It cannot bridge the old counters.
+    let next = |t, n| CpuCounters {
+        boot_epoch: 18,
+        ..sample(t, n, 3, 3)
+    };
+    assert!(feedback.update(1, 15, Some(next(15, 8)), false, false));
+    assert_eq!(report()[0], 1);
+    assert!(feedback.update(2, 40, Some(next(40, 20)), false, false));
+    assert_eq!(&report()[4..9], &[18, 62_500_000, 15, 40, 12]);
+    assert!(!feedback.update(3, 90, Some(next(90, 22)), false, false));
+    assert!(feedback.update(4, 300, Some(sample(300, 200, 45, 60)), false, false));
+    assert_eq!(report()[0], 1);
+
+    // The accounting bracket may be one tick ahead, but a regressed
+    // timer or a larger discrepancy breaks the interval.
+    assert!(feedback.update(5, 104, Some(next(120, 26)), false, false));
+    assert!(feedback.update(6, 103, Some(next(121, 28)), false, false));
+    assert_eq!(report()[0], 1);
+    assert!(feedback.update(7, 154, Some(next(170, 30)), false, false));
+    assert_eq!(report()[0], 1);
+    assert!(feedback.update(8, 174, Some(next(190, 32)), false, false));
+    assert_eq!(report()[0], 2);
+    // A regression within a tick must fail even as the ceiling rises.
+    assert!(!feedback.update(9, 241, Some(next(222, 34)), false, false));
+    assert!(feedback.update(10, 240, Some(next(235, 37)), false, false));
+    assert_eq!(report()[0], 1);
+    assert!(feedback.update(11, 280, Some(next(297, 40)), false, false));
+    assert_eq!(report()[0], 1);
 }

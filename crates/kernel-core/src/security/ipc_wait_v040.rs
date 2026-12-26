@@ -234,6 +234,24 @@ pub struct WaitModel<const WAITS: usize, const COMPLETIONS: usize> {
 }
 
 impl<const COMPLETIONS: usize> WaitModel<1, COMPLETIONS> {
+    /// Roll back a preflight observer only. No user-visible terminal was
+    /// selected. Sequence and generation watermarks remain monotonic.
+    pub(super) fn withdraw_preflight(&mut self, expected: WaitRecord) -> Result<(), Error> {
+        if self.waits[0] != Some(expected)
+            || expected.endpoint_generation != self.endpoint_generation
+        {
+            return Err(Error::Stale);
+        }
+        if expected.state != WaitState::Enrolled
+            || expected.delivery.is_some()
+            || self.completion_count() != 0
+        {
+            return Err(Error::Busy);
+        }
+        self.waits[0] = None;
+        Ok(())
+    }
+
     /// The route owner has permanently fenced this endpoint and proved
     /// there is no reserved receive. End its sole observer without opening
     /// another generation or resetting any delivery or retirement watermark.

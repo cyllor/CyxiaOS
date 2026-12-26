@@ -1374,7 +1374,7 @@ impl Group {
 }
 
 impl Group {
-    pub(in super::super) fn runtime_arena_wake(&mut self){
+    pub(in super::super) fn runtime_arena_wake(&mut self,mut retain:impl FnMut(ObjectKey)){
         let selected=self.runtime.current_key;let entering=self.runtime.entering;
         for index in 0..SLOTS{
             let Some(key)=self.runtime.contexts[index].record.key()else{continue;};
@@ -1383,7 +1383,7 @@ impl Group {
                     let process=self.runtime.contexts[index].record.process().unwrap();
                     let code=self.runtime.processes[process.slot()].record.exit_code;
                     let _=self.runtime_retire_context(key,code);
-                }else if let Ok(object)=self.runtime_context_object(key){self.wake_retained(object);}
+                }else if let Ok(object)=self.runtime_context_object(key){retain(object);}
                 continue;
             }
             if !self.runtime_context_live(key)||self.runtime_select_key(key,0).is_err(){continue;}
@@ -1417,7 +1417,7 @@ impl Group {
                 ||self.native_owner_pending(row.record.actor());
             #[cfg(feature="v0303-native-ipc-trial")]
             let ready=ready || matches!(row.wait,Some(Wait::Poll)) && self.runtime_poll_ready();
-            if ready{if let Ok(object)=self.runtime_context_object(key){self.wake_retained(object);}}
+            if ready{if let Ok(object)=self.runtime_context_object(key){retain(object);}}
         }
         self.runtime_reap_orphaned_zombies();
         self.runtime_release_zombies();

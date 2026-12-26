@@ -299,6 +299,61 @@ fn entered_paired_grant_with_unknown_zero_cost_keeps_its_reservation() {
     assert_eq!(result, Err(Error::NotReady));
     assert_eq!(s.active(CPU), Some(d));
     assert_eq!(s.cpu_spent_ns(CPU), Ok(NATIVE + TURN));
+    assert_eq!(s.dispatch_stopped(d), Ok(true));
+    // The trusted owner can later supply the original measured cost. The
+    // rejected record must not strand the only prepaid service interval.
+    let result = completion_supply::settle(
+        &mut s, completion_supply::Stopped {
+            dispatch: d, reservation, state: RunState::Runnable,
+            entered: true, failed: false, cost_ns: 99, stopped_ns: 100,
+        }, layout(), || wall(&wall_now, 10), || cpu(&cpu_now, 1_000), &mut service,
+    );
+    assert_eq!(result, Ok(()));
+    assert_eq!(s.active(CPU), None);
+    assert_eq!(s.cpu_spent_ns(CPU), Ok(99 + 1_000));
+    assert_eq!(s.thread_cpu_ns(d.thread), Ok(99));
+}
+
+#[test]
+fn unknown_rt_cost_retains_the_original_pair_and_never_revives_the_job() {
+    let mut s = Scheduler::new();
+    s.register_group(key(0x100)).unwrap();
+    s.admit_realtime(
+        root_spec(CPU as u16, CPU_BUDGET_NS - RESERVE),
+        PeriodicContract {
+            anchor_ns: 1, period_ns: 50*MS, deadline_ns: 20*MS,
+            budget_ns: 10*MS, priority: 3,
+        }, layout(), 1,
+    ).unwrap();
+    let mut paired = None;
+    let d = completion_supply::dispatch(
+        &mut s, CPU, layout(), 1, NATIVE, HEADROOM, &mut paired,
+    ).unwrap().unwrap();
+    let reservation = paired.unwrap();
+    let wall_now = Cell::new(100);
+    let cpu_now = Cell::new(1_000);
+    let mut service = CompletionReceipt { actual_ns: 0, finished_ns: 0 };
+    for cost_ns in [0, 99] {
+        let result = completion_supply::settle(
+            &mut s, completion_supply::Stopped {
+                dispatch: d, reservation, state: RunState::Exited,
+                entered: true, failed: true, cost_ns, stopped_ns: 100,
+            }, layout(), || wall(&wall_now, 10), || cpu(&cpu_now, 1_000), &mut service,
+        );
+        let status = s.realtime_status(d.thread).unwrap().unwrap();
+        assert_eq!(status.failure, Some(domains::tasks::RealtimeFailure::Clock));
+        assert!(!status.completed);
+        assert_eq!(status.consumed_ns, cost_ns);
+        if cost_ns == 0 {
+            assert_eq!(result, Err(Error::NotReady));
+            assert_eq!(s.active(CPU), Some(d));
+            assert_eq!(s.cpu_spent_ns(CPU), Ok(NATIVE + TURN));
+        } else {
+            assert_eq!(result, Ok(()));
+            assert_eq!(s.active(CPU), None);
+            assert_eq!(s.cpu_spent_ns(CPU), Ok(99 + 1_000));
+        }
+    }
 }
 
 #[test]
@@ -588,6 +643,7 @@ class CompletionSupplyNativeTests(unittest.TestCase):
                 "admitted_rt_contract_charges_completion_without_funding_another_job",
                 "proven_not_entered_paired_grant_settles_zero_business_and_paid_completion",
                 "entered_paired_grant_with_unknown_zero_cost_keeps_its_reservation",
+                "unknown_rt_cost_retains_the_original_pair_and_never_revives_the_job",
                 "a_late_gate_or_preemption_does_not_add_wall_delay_to_either_cpu_debit",
                 "business_and_service_overruns_observe_distinct_recovery_boundaries",
                 "repeated_full_service_turns_defer_only_fresh_work_until_refill",

@@ -3021,7 +3021,7 @@ impl Vm<'_> {
             Ok(usage) => usage,
             Err(_) => return false,
         };
-        if self
+        let take_snapshot = if self
             .budget
             .preflight(
                 self.budget_subject,
@@ -3036,8 +3036,27 @@ impl Vm<'_> {
             )
             .is_err()
         {
-            return false;
-        }
+            // A private upgrade may already own the last clean, immutable
+            // copy. Transferring it needs no new data frame. A pruned
+            // table path must still pass its ordinary table budget.
+            let Some(page) = source
+                .filter(|page| page.kind == BackingKind::FileSnapshot && protection.writable())
+            else {
+                return false;
+            };
+            if previous.is_some_and(|state| state.has_reserved())
+                || self
+                    .budget
+                    .preflight(self.budget_subject, usage, VmUsage::ZERO)
+                    .is_err()
+                || !matches!(self.header.backings.shared_frame(page), Ok(Some(_)))
+            {
+                return false;
+            }
+            Some(page)
+        } else {
+            None
+        };
         if previous.is_some_and(|state| state.mapping().is_some())
             || self.tables.leaf(space, address) != Ok(0)
         {
@@ -3057,7 +3076,19 @@ impl Vm<'_> {
         }
         let state = self.states.get_mut(slot, offset).unwrap();
         let result = with_business_ledger(|ledger| {
-            let frame = if let Some(frame) = shared_frame {
+            let frame = if let Some(page) = take_snapshot {
+                self.tables
+                    .prepare_range(ledger, &mut self.table_budget, index, 1, 0, || {
+                        admit_vm(subject, deadline_ns)
+                    })?;
+                revalidate_vm_make(subject)?;
+                self.header.backings.take_private_snapshot(
+                    ledger,
+                    page,
+                    subject,
+                    self.header.owner,
+                )?
+            } else if let Some(frame) = shared_frame {
                 // This alias consumes a sparse mapping and its actual table
                 // path, while the object retains its single physical charge.
                 self.tables
@@ -3109,7 +3140,7 @@ impl Vm<'_> {
                 // Refusal keeps its exact frame for authoritative cleanup.
                 admit_vm(subject, deadline_ns)?;
             }
-            if shared_frame.is_none() {
+            if shared_frame.is_none() && take_snapshot.is_none() {
                 if !state.reserved_committed {
                     commit_frame(ledger, frame).map_err(|error| match error {
                         SvcError::Busy => SvcError::Conflict,

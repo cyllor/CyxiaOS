@@ -30,6 +30,7 @@ CASES = (
     "backing_linux_snapshot_revoke_during_upgrade_keeps_old_custody",
     "backing_linux_snapshot_busy_copy_race_and_last_mapping_reclaim",
     "backing_linux_snapshot_shutdown_keeps_pinned_copy_charged_once",
+    "backing_linux_snapshot_exclusive_upgrade_reuses_only_an_unreferenced_page",
 )
 
 

@@ -37,6 +37,12 @@ mod role_loader {
     mod profile { pub const CONTROL_CPU: usize = 0; }
     #[derive(Clone,Copy)] enum Registration { Vacant }
     fn registration(_: usize) -> *const Registration { &Registration::Vacant }
+    std::thread_local! {
+        pub static STOPPED: std::cell::Cell<Option<(usize, Identity)>> = const { std::cell::Cell::new(None) };
+    }
+    pub fn role_stop_verified(index: usize, actor: Identity) -> bool {
+        STOPPED.get() == Some((index, actor))
+    }
     // DETACHED
 }
 mod cpu { pub fn registered_slot() -> Option<usize> { Some(0) } }
@@ -51,8 +57,29 @@ mod resident {
     impl RoleServices {
         fn control_caps(&self, index: usize) -> u64 { self.0[index] }
     }
+    use cyxia_kernel_core::control_plane::{attachment::Session, security_finding::FindingCustody};
+    use cyxia_kernel_core::security::Error as SvcError;
+    fn report_recovery(_: &str, _: u64, _: u64, _: u64) {}
+    fn with_finding_custody<T>(f: impl FnOnce(&mut FindingCustody) -> T) -> T {
+        std::thread_local! {
+            static CUSTODY: std::cell::RefCell<FindingCustody> = std::cell::RefCell::new(
+                FindingCustody::new(member(Role::Security).actor, member(Role::Supervisor).actor, 1, 1).unwrap());
+        }
+        CUSTODY.with(|c| f(&mut c.borrow_mut()))
+    }
+    struct Objects;
+    impl Objects {
+        fn retire(&mut self, _: usize) -> Result<(), Error> { Ok(()) }
+    }
     mod signed_control {
+        use super::*;
         pub use cyxia_kernel_core::control_plane::attachment::optional_source;
+        pub fn retire_role(_: usize, _: NativeRole, _: u64) -> Result<(), SvcError> { Ok(()) }
+        pub fn restore_role(_: usize, _: NativeRole, _: NativeRole, _: u64, _: u64,
+                            _: &ConfirmedBootPolicy<'_>) -> Result<(), SvcError> {
+            assert!(super::super::role_loader::STOPPED.get().is_some());
+            Ok(())
+        }
         pub struct DecisionServiceInput;
         impl DecisionServiceInput { pub const fn empty() -> Self { Self } }
         pub type PublisherReply = DecisionServiceInput;
@@ -63,7 +90,7 @@ mod resident {
         selectors: [u64; ROLE_COUNT],
         next_selector: u32,
         attachments: [Option<Attachment>; ROLE_COUNT],
-        objects: Option<()>,
+        objects: Option<Objects>,
         snapshots: Option<()>,
         decision_inputs: [signed_control::DecisionServiceInput; 2],
         publisher_reply: signed_control::PublisherReply,
@@ -82,7 +109,10 @@ mod resident {
         fn uses_objects(&self, _: usize) -> bool { false }
     }
     struct ConfirmedBootPolicy<'a>(&'a u64);
-    impl ConfirmedBootPolicy<'_> { fn boot_epoch(&self) -> u64 { *self.0 } }
+    impl ConfirmedBootPolicy<'_> {
+        fn boot_epoch(&self) -> u64 { *self.0 }
+        fn service_generation(&self, _: Role) -> Result<u64, SvcError> { Ok(2) }
+    }
     type Budget = Vec<u64>;
     type Fault = Error;
     const COLD_OFF: bool = !crate::CONTROL_PLANE_ENABLED;
@@ -174,6 +204,37 @@ mod resident {
             assert!(gate.capture(next, selector + 1).is_ok());
         }
     }
+    #[cfg(enable_optional)]
+    #[test]
+    fn resident_defers_replacement_until_verified_stop_for_both_sources() {
+        for i in 0..2 {
+            let old = member(ROLES[i]);
+            let mut next = old;
+            next.actor.generation = 2;
+            let mut services = Services::new(RoleServices(ROLES.map(Role::allowed_caps)), 1).unwrap();
+            let initial = services.selector(i);
+            services.attachments[i] = Some(Attachment::bind(1, old.actor, initial).unwrap());
+            let current = services.attachments[i].as_ref().unwrap().current().unwrap();
+            if i == 0 { assert_eq!(services.advice_session(), Some(current)); }
+            services.retire(i, old).unwrap();
+            assert_eq!(services.advice_session(), None);
+            let selector = services.allocate_selector(i).unwrap();
+            let policy = ConfirmedBootPolicy(&1);
+            assert_eq!(services.restore(i, old, next, selector, &policy), Err(SvcError::Stale));
+            assert_eq!(services.finish_source_retirement(i, old), Err(Error::Denied));
+            assert_eq!(services.selector(i), initial);
+            super::role_loader::STOPPED.set(Some((i, old.actor)));
+            services.finish_source_retirement(i, old).unwrap();
+            assert_eq!(services.restore(i, old, next, initial, &policy), Err(SvcError::Stale));
+            services.restore(i, old, next, selector, &policy).unwrap();
+            let gate = services.attachments[i].as_ref().unwrap();
+            assert_eq!(gate.validate(current), Err(Error::Stale));
+            assert!(gate.capture(next.actor, selector).is_ok());
+            assert_ne!(selector, initial);
+            if i == 0 { assert_eq!(services.advice_session(), gate.current()); }
+            super::role_loader::STOPPED.set(None);
+        }
+    }
     #[test]
     fn actual_startup_selectors_and_live_optional_sessions_are_distinct() {
         let members = ROLES.map(member);
@@ -233,8 +294,14 @@ mod resident {
             function(resident, "fn new(grants: RoleServices"),
             function(resident, "fn selector(&self, index: usize)"),
             function(resident, "fn optional_session_mask("),
+            function(resident, "fn advice_session("),
+            function(resident, "fn allocate_selector("),
+            function(resident, "fn retire(&mut self, index: usize, old: NativeRole)"),
+            function(resident, "fn finish_source_retirement("),
+            function(resident, "fn restore("),
         )))
         body = body.replace("// OPERATIONS", "\n".join((
+            function(resident, "fn suspend_finding_role("),
             function(resident, "pub(super) const fn role_dispatch_enabled"),
             default_control_authorization(native, both_profiles=True),
         )))

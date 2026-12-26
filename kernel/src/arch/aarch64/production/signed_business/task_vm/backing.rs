@@ -346,7 +346,64 @@ impl NativeBackings {
         }
         let index = usize::try_from(page.offset / PAGE as u64).map_err(|_| SvcError::Invalid)?;
         let frame = source.frames.get(index).ok_or(SvcError::Invalid)?;
+        if frame.is_some_and(|owned| !owned.share_held) {
+            return Err(SvcError::Busy);
+        }
         Ok(frame.map(|owned| owned.frame))
+    }
+
+    /// Transfer an unused, verified snapshot copy to a private writer.
+    /// Only the exclusive canonical ledger borrow can prove there is no
+    /// surviving Mapping, Share, Pin or DMA access. The source bytes stay
+    /// immutable, so a later reader must fault a fresh, checked copy.
+    pub(super) fn take_private_snapshot(
+        &mut self,
+        ledger: &mut Ledger<'_>,
+        page: PageSource,
+        subject: Identity,
+        expected_owner: Owner,
+    ) -> Result<Frame, SvcError> {
+        let source = self.source(page)?;
+        if !matches!(source.content, Content::Snapshot(_))
+            || source.binding.holder() != subject
+            || source.physical_owner != Some(expected_owner)
+        {
+            return Err(SvcError::Unauthorized);
+        }
+        let index = self.index(page.object).map_err(native)?;
+        let slot = self.sources[index]
+            .as_mut()
+            .unwrap()
+            .frames
+            .get_mut((page.offset / PAGE as u64) as usize)
+            .ok_or(SvcError::Stale)?;
+        let owned = slot.as_mut().ok_or(SvcError::Capacity)?;
+        let frame = owned.frame;
+        if !owned.share_held || !owned.reclaim_on_release || frame.handle.owner() != expected_owner
+        {
+            return Err(SvcError::Conflict);
+        }
+        let verify = |pa| {
+            if pa == frame.address {
+                Ok(())
+            } else {
+                Err(SvcError::Stale)
+            }
+        };
+        ledger.release_ref(frame.handle, Reference::Share, verify)?;
+        owned.share_held = false;
+        if let Err(error) = ledger.check_unreferenced(frame.handle) {
+            // A live reader or pin keeps the original copy and its charge.
+            // There is no spare budget for a separate private destination.
+            ledger.retain(frame.handle, Reference::Share, verify)?;
+            owned.share_held = true;
+            return Err(match error {
+                SvcError::Busy => SvcError::Capacity,
+                error => error,
+            });
+        }
+        *slot = None;
+        Ok(frame)
     }
 
     /// `frame` is newly committed/zeroed by the same canonical VM ledger and

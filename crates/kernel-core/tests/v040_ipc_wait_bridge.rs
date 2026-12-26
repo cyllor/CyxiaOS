@@ -626,3 +626,57 @@ fn fenced_wait_retirement_requires_closed_unreserved_owner_and_preserves_history
     assert_eq!(bridge.current_receive().unwrap().state, WaitState::Enrolled);
     assert_eq!(ticket.seq(), 1);
 }
+
+#[test]
+fn preflight_withdrawal_requires_exact_live_unreserved_owner_and_never_consumes_a_message() {
+    let mut q = endpoint::<1>();
+    let mut b = RecvWaitBridge::<1, 1>::new(GEN);
+    empty_blocking_attempt(&mut q, 1, 80, 1);
+    b.enroll_blocking_recv(GEN, 1, 80, 1).unwrap();
+    let wait = *b.current_receive().unwrap();
+    q.send(SENDER, GEN, 7, b"queued").unwrap();
+    assert_eq!(
+        b.withdraw_failed_preflight(&q, SENDER, wait),
+        Err(Error::Auth)
+    );
+    let mut stale = wait;
+    stale.wait_generation += 1;
+    assert_eq!(
+        b.withdraw_failed_preflight(&q, RECEIVER, stale),
+        Err(Error::Stale)
+    );
+    assert_eq!(b.current_receive(), Some(&wait));
+    b.withdraw_failed_preflight(&q, RECEIVER, wait).unwrap();
+    assert_eq!(q.pending(), 1);
+    assert_eq!(b.model().retired_completion_seq(), 0);
+    assert_eq!(b.current_receive(), None);
+    b.enroll_blocking_recv(GEN, 1, 120, 2).unwrap();
+    let next = *b.current_receive().unwrap();
+    assert_ne!(next.wait_generation, wait.wait_generation);
+    assert_eq!(
+        b.withdraw_failed_preflight(&q, RECEIVER, wait),
+        Err(Error::Stale)
+    );
+    let mut expired = b;
+    expired.expire_empty_receive(120);
+    let timed_out = *expired.current_receive().unwrap();
+    assert_eq!(
+        expired.withdraw_failed_preflight(&q, RECEIVER, timed_out),
+        Err(Error::Busy)
+    );
+    assert_eq!(expired.current_receive(), Some(&timed_out));
+    let ticket = q
+        .reserve_receive(RECEIVER, GEN, 1, FRAME_BYTES, false, 120, 4, || Ok(()))
+        .unwrap();
+    assert_eq!(
+        b.withdraw_failed_preflight(&q, RECEIVER, next),
+        Err(Error::Busy)
+    );
+    assert_eq!(b.current_receive(), Some(&next));
+    assert_eq!(ticket.seq(), 1);
+    q.fence();
+    assert_eq!(
+        b.withdraw_failed_preflight(&q, RECEIVER, next),
+        Err(Error::Stale)
+    );
+}

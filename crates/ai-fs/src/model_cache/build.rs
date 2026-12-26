@@ -6,7 +6,10 @@ use super::{
     CacheLease, ModelCache, ModelCacheError, ModelCacheKey, ModelState, PublishEvidence,
     PublishOutcome,
 };
-use crate::versions::{FileRoot, Source};
+use crate::{
+    FileSystem,
+    versions::{FileAccess, FileRoot, SealedFile, Source},
+};
 use sha2::{Digest, Sha256};
 
 /// The approved service supplies the canonical configuration digest,
@@ -41,6 +44,14 @@ pub(super) struct Claim {
 /// A private, non-cloneable handle to a specific reserved cache slot.
 #[derive(Debug)]
 pub struct BuildLease(Claim);
+
+impl BuildLease {
+    /// Correlates the staging seal with this particular builder attempt.
+    /// The key carries no independent authority to publish.
+    pub fn staging_key(&self) -> u64 {
+        self.0.id
+    }
+}
 
 #[derive(Debug)]
 pub enum BuildRole {
@@ -148,6 +159,32 @@ impl ModelCache {
             .iter()
             .position(|claim| *claim == Some(lease.0))
             .ok_or(ModelCacheError::Stale)
+    }
+
+    /// Consume the current sealed output of a separately pinned staging
+    /// workspace. An incomplete write or a recycled staging inode cannot
+    /// supply a build. Failed publication retains the original reservation.
+    pub fn publish_staged_build(
+        &mut self,
+        lease: &BuildLease,
+        root: FileRoot<'_>,
+        evidence: PublishEvidence,
+        staging: &FileSystem,
+        access: FileAccess,
+        sealed: &SealedFile,
+    ) -> Result<PublishOutcome, ModelCacheError> {
+        self.claim_slot(lease)?;
+        if !sealed.complete()
+            || sealed.source_key() != lease.staging_key()
+            || access.principal != lease.0.builder
+            || sealed.digest() != lease.0.origin.request.artifact_digest
+        {
+            return Err(ModelCacheError::Unproven);
+        }
+        let data = staging
+            .sealed_head(sealed, access)
+            .map_err(|_| ModelCacheError::Stale)?;
+        self.publish_build(lease, root, evidence, data)
     }
 
     /// Verify the current source, publication token, producer and entire

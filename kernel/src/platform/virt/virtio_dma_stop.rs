@@ -84,6 +84,9 @@ pub(crate) unsafe fn reset_registered_dma(device: RegisteredDma) -> Result<u64, 
         base: (crate::HIGH + device.mmio_pa) as usize,
         len: VIRTIO_MMIO_BYTES,
     };
+    // A registered reset obligation never transfers to a replacement
+    // function, even when it reports the same VirtIO device class.
+    Board.recheck_dma_binding(region.base, device.device_id)?;
     // SAFETY: the matching entry was registered through Board queue admission
     // while the MMIO mapping was pinned. The caller enforces terminal custody.
     unsafe { Transport::terminal_mmio_reset(region, device.device_id, queues, &Board) }

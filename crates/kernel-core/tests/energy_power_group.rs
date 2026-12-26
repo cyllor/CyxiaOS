@@ -361,3 +361,109 @@ fn inherited_device_obligations_exclude_suspend_and_replacement() {
             .is_some()
     );
 }
+
+#[test]
+fn a_degraded_actual_mode_and_only_a_fresh_owner_plan_can_restore_admission() {
+    use PowerMemberOutcome::*;
+    let mut devices = device();
+    let mut group = GroupPower::new(state(), &mut devices);
+    let old = group.state().accepted_obligation(44);
+    let first = request();
+    let next = PowerGroup {
+        group_id: first.group_id,
+        control_epoch: first.control_epoch,
+        transition_epoch: first.transition_epoch + 1,
+        proposal_version: first.proposal_version + 1,
+    };
+    let done = [status(A, Applied), status(B, Applied)];
+    group
+        .prepare(&AUTH, intent(), first, &[supply()], 5)
+        .unwrap();
+    assert!(
+        group
+            .publish_transition(&AUTH, &first.authority, next)
+            .is_err()
+    );
+    assert!(
+        group
+            .readback_effective(&AUTH, &first, &done, 8, PolicyMode::Conservative, None)
+            .is_err()
+    );
+    assert_eq!(group.state().effective().unwrap().mode, PolicyMode::Normal);
+    group
+        .readback_effective(
+            &AUTH,
+            &first,
+            &done,
+            8,
+            PolicyMode::Conservative,
+            Some(DegradationReason::SensorStale),
+        )
+        .unwrap();
+    assert_eq!(
+        group.state().effective().unwrap().mode,
+        PolicyMode::Conservative
+    );
+    assert_eq!(
+        group.state().committed().unwrap().mode,
+        PolicyMode::Throttle
+    );
+    assert_eq!(
+        group.state().degradation(),
+        Some(DegradationReason::SensorStale)
+    );
+    assert!(group.admit_obligation(77).is_err());
+    assert!(group.set_suspended(true).is_err());
+    let stale = ModeAuthority {
+        config_generation: 3,
+        ..AUTH
+    };
+    assert!(
+        group
+            .publish_transition(&stale, &first.authority, next)
+            .is_err()
+    );
+    group
+        .publish_transition(&AUTH, &first.authority, next)
+        .unwrap();
+    let second = PowerApplyRequest {
+        transition_epoch: next.transition_epoch,
+        proposal_version: next.proposal_version,
+        ..first
+    };
+    let retry = ModeRequest {
+        request_key: 67,
+        mode: PolicyMode::Recover,
+        ..intent()
+    };
+    assert!(
+        group
+            .prepare(
+                &stale,
+                ModeRequest {
+                    config_generation: 3,
+                    ..retry
+                },
+                second,
+                &[supply()],
+                10
+            )
+            .is_err()
+    );
+    group
+        .prepare(&AUTH, retry, second, &[supply()], 10)
+        .unwrap();
+    assert!(group.readback(&AUTH, &first, &done, 12).is_err());
+    assert_eq!(
+        group.state().degradation(),
+        Some(DegradationReason::SensorStale)
+    );
+    group.readback(&AUTH, &second, &done, 13).unwrap();
+    assert_eq!(group.state().degradation(), None);
+    assert_eq!(group.state().accepted_obligation(44), old);
+    group.admit_obligation(77).unwrap();
+    assert_eq!(
+        group.state().accepted_obligation(77).unwrap().admitted_mode,
+        Some(PolicyMode::Recover)
+    );
+}

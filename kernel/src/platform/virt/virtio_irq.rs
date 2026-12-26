@@ -10,10 +10,11 @@ use core::{
     num::NonZeroU64,
     sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
 };
+use cyxia_contracts::virtio::NativeDevice;
 use cyxia_driver_gicv2::{Gic, IrqAck};
 use cyxia_driver_virtio::{Error, Platform, rng::BatchedRng};
 use cyxia_kernel_core::security::device::{SPI_QUIET_RECOVERY_MS, SpiStormGate};
-use cyxia_kernel_core::v0302::topology::{CpuRef, CpuTopology, Qualification, Requirements};
+use cyxia_kernel_core::v0302::topology::CpuRef;
 
 struct Line {
     irq: AtomicU32,
@@ -37,97 +38,9 @@ static LINES: [Line; 32] = [const {
     }
 }; 32];
 
-/// Unique boot-local admission owner. Each ID is the discovered MPIDR
-/// affinity and the dense slot only addresses this boot's GIC target table.
-pub(crate) struct SpiTopology {
-    cpus: CpuTopology<CPU_CAPACITY>,
-    refs: [Option<CpuRef>; CPU_CAPACITY],
-    incarnations: [Option<BootCpu>; CPU_CAPACITY],
-}
-impl SpiTopology {
-    pub(crate) fn from_boot() -> Result<Self, Error> {
-        static CLAIMED: AtomicBool = AtomicBool::new(false);
-        let mut cpus = CpuTopology::new(0, NonZeroU64::MIN);
-        let mut refs = [None; CPU_CAPACITY];
-        let mut incarnations = [None; CPU_CAPACITY];
-        for (slot, reference) in refs.iter_mut().enumerate() {
-            let Some(id) = irq_cpu(slot) else { continue };
-            incarnations[slot] = Some(CPU_FACTS.irq(slot, id).ok_or(Error::Device)?);
-            let cpu = cpus.discover(id, 0).map_err(|_| Error::Device)?;
-            // irq_cpu requires this CPU's verified kernel entry, exception
-            // slot and banked GIC registration, published by SMP bring-up.
-            cpus.qualify(Qualification {
-                cpu,
-                protection_verified: true,
-                clock_verified: true,
-                resources_reserved: true,
-                code_ack: NonZeroU64::MIN,
-            })
-            .map_err(|_| Error::Device)?;
-            *reference = Some(cpu);
-        }
-        if refs.iter().all(Option::is_none) {
-            return Err(Error::Unsupported);
-        }
-        CLAIMED
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| Error::Busy)?;
-        Ok(Self {
-            cpus,
-            refs,
-            incarnations,
-        })
-    }
-
-    pub(crate) fn cpu(&self, slot: usize) -> Result<CpuRef, Error> {
-        self.refs
-            .get(slot)
-            .copied()
-            .flatten()
-            .ok_or(Error::Unsupported)
-    }
-
-    pub(crate) fn epoch(&self) -> NonZeroU64 {
-        self.cpus.epoch()
-    }
-
-    fn slot(&self, target: CpuRef) -> Result<usize, Error> {
-        self.refs
-            .iter()
-            .position(|r| *r == Some(target))
-            .ok_or(Error::Unsupported)
-    }
-
-    // First close every armed source on the retiring CPU. Outstanding
-    // queue obligations and the old generation's retained receipt survive.
-    fn mask_target(&self, gic: &Gic, cpu: CpuRef) -> Result<(), Error> {
-        let slot = self.slot(cpu)? as u32;
-        for line in &LINES {
-            if line.target.load(Ordering::Acquire) == slot {
-                let id = line.irq.load(Ordering::Acquire);
-                gic.mask(id).map_err(|_| Error::Device)?;
-                if gic.enabled(id) {
-                    return Err(Error::Busy);
-                }
-            }
-        }
-        Ok(())
-    }
-
-    pub(crate) fn begin_drain(&mut self, gic: &Gic, target: CpuRef) -> Result<(), Error> {
-        self.mask_target(gic, target)?;
-        self.cpus
-            .begin_drain(target)
-            .map_err(|_| Error::Unsupported)
-    }
-
-    pub(crate) fn mark_suspect(&mut self, gic: &Gic, target: CpuRef) -> Result<(), Error> {
-        self.mask_target(gic, target)?;
-        self.cpus
-            .mark_suspect(target)
-            .map_err(|_| Error::Unsupported)
-    }
-}
+#[path = "virtio_irq/eligibility.rs"]
+mod eligibility;
+pub(crate) use eligibility::SpiTopology;
 
 pub(crate) struct DeviceIrq {
     line: &'static Line,
@@ -155,13 +68,10 @@ impl DeviceIrq {
     // Only the owner of the claimed function constructs a route. Lines remain
     // reserved across driver exit/reset until a separate handoff proves stop.
     pub(super) fn claim(irq: u32, mapping: usize, gic: &Gic) -> Result<Self, Error> {
-        let base = (mapping as u64)
-            .checked_sub(crate::HIGH)
-            .ok_or(Error::Address)?;
-        let binding = CPU_FACTS
-            .device(base)
-            .filter(|d| d.irq == irq)
-            .ok_or(Error::Device)?;
+        let binding = super::verified_binding(mapping, NativeDevice::Entropy.device_id())?;
+        if binding.irq != irq {
+            return Err(Error::Device);
+        }
         gic.spi_target_mask(irq).map_err(|_| Error::Unsupported)?;
         if gic.enabled(irq) || gic.active(irq) {
             return Err(Error::Busy);
@@ -198,7 +108,16 @@ impl DeviceIrq {
         self.storm.is_masked(self.irq as u16) == Ok(true)
     }
 
+    fn recheck_binding(&self) -> Result<(), Error> {
+        if super::verified_binding(self.mapping, NativeDevice::Entropy.device_id())? != self.binding
+        {
+            return Err(Error::Device);
+        }
+        Ok(())
+    }
+
     fn observe(&mut self, owner: &BatchedRng) -> Result<(u32, u32), Error> {
+        self.recheck_binding()?;
         let (device, queue, completed) = owner.irq_progress(self.mapping)?;
         if self.source.is_some_and(|old| old != (device, queue)) || completed < self.completed {
             return Err(Error::Queue);
@@ -223,6 +142,7 @@ impl DeviceIrq {
         owner: &BatchedRng,
         generation: u32,
     ) -> Result<(), Error> {
+        self.recheck_binding()?;
         let (device, queue, completed) = owner.irq_progress(self.mapping)?;
         if Some((device, queue)) != self.source || self.generation != generation {
             return Err(Error::Queue);
@@ -283,42 +203,13 @@ impl DeviceIrq {
         {
             return Err(Error::Busy);
         }
-        if epoch != topology.epoch()
-            || !topology.cpus.permits(
-                target_cpu,
-                Requirements {
-                    features: 0,
-                    code_generation: NonZeroU64::MIN,
-                    affinity: None,
-                    partition: None,
-                },
-            )
-        {
-            return Err(Error::Unsupported);
-        }
-        let slot = topology.slot(target_cpu)?;
-        let incarnation = topology.incarnations[slot].ok_or(Error::Unsupported)?;
-        if self.binding.topology != incarnation.topology
-            || irq_cpu(slot) != Some(target_cpu.id())
-            || CPU_FACTS.irq(slot, target_cpu.id()) != Some(incarnation)
-        {
-            return Err(Error::Unsupported);
-        }
+        let slot = topology.admit(self.binding, target_cpu, epoch)?;
         let (device, queue) = self.observe(owner)?;
         if self.storm_masked() {
             return Err(Error::Busy);
         }
         let previous = self.generation;
-        let target = if self.line.target.load(Ordering::Acquire) == slot as u32 {
-            if cyxia_arch_aarch64::cpu::exception_admission_closed()
-                || gic.enabled(self.irq)
-                || gic.active(self.irq)
-                || gic.spi_target_mask(self.irq) != Ok(self.target_mask)
-            {
-                return Err(Error::Busy);
-            }
-            self.target_mask
-        } else {
+        if self.line.target.load(Ordering::Acquire) != slot as u32 {
             let next = previous.checked_add(1).ok_or(Error::Exhausted)?;
             let hardware =
                 crate::machine::panic_stop::route_device_spi(gic, self.irq, slot, 1 << slot, 0)
@@ -349,25 +240,46 @@ impl DeviceIrq {
             }
             self.generation = next;
             self.target_mask = hardware;
-            hardware
-        };
+            // The masked route is already committed. A failed recheck must
+            // leave it discoverable for withdrawal and same-target retry.
+            self.line.target.store(slot as u32, Ordering::Release);
+            self.recheck_binding()?;
+            if owner.irq_progress(self.mapping)? != (device, queue, self.completed) {
+                return Err(Error::Queue);
+            }
+            topology.admit(self.binding, target_cpu, epoch)?;
+        }
+        if cyxia_arch_aarch64::cpu::exception_admission_closed()
+            || gic.enabled(self.irq)
+            || gic.active(self.irq)
+            || gic.spi_target_mask(self.irq) != Ok(self.target_mask)
+        {
+            return Err(Error::Busy);
+        }
         self.waiting = true;
-        self.line.target.store(slot as u32, Ordering::Release);
         self.line.armed.store(self.generation, Ordering::Release);
         // The route write and readback already validated this SPI.
         gic.unmask(self.irq).map_err(|_| Error::Device)?;
-        Ok(target)
+        Ok(self.target_mask)
     }
 
     pub(crate) fn take(&mut self) -> Option<Arrival> {
-        let generation = self.line.delivered.swap(0, Ordering::AcqRel);
-        if generation == 0 {
+        let generation = self.line.delivered.load(Ordering::Acquire);
+        if generation == 0 || generation != self.generation || !self.waiting {
             return None;
         }
-        self.waiting = false;
-        let monotonic_ms = self.line.arrived_ms.load(Ordering::Relaxed);
-        self.observed_ms = Some(monotonic_ms);
+        // The route may now be draining. Match against the original target,
+        // never the new roster. Keep a mismatched completion in custody.
         let arrival = self.line.arrival.load(Ordering::Relaxed);
+        if (arrival >> 32) as u32 != self.line.target.load(Ordering::Acquire)
+            || arrival as u32 & 1023 != self.irq
+        {
+            return None;
+        }
+        let monotonic_ms = self.line.arrived_ms.load(Ordering::Relaxed);
+        self.line.delivered.store(0, Ordering::Release);
+        self.waiting = false;
+        self.observed_ms = Some(monotonic_ms);
         Some(Arrival {
             generation,
             cpu: (arrival >> 32) as usize,

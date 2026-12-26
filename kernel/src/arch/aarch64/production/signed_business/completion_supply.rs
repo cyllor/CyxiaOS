@@ -107,6 +107,7 @@ fn confirm(
     reservation: CompletionReservation,
     stop: ExecutionStop,
     interval: Option<(u64, u64)>,
+    actual_ns: Option<u64>,
 ) -> Result<(), ScheduleError> {
     if scheduler.active(usize::from(dispatch.cpu)) != Some(dispatch) {
         return Err(ScheduleError::Stale);
@@ -118,7 +119,7 @@ fn confirm(
             Err(ScheduleError::Stale)
         }
     })?;
-    scheduler.check_stopped_completion(dispatch, reservation, stop, interval)
+    scheduler.check_stopped_receipt(dispatch, reservation, stop, interval, actual_ns)
 }
 
 /// Only under the original selection gate, before the dispatch is handed
@@ -134,6 +135,7 @@ pub(super) fn cancel_prepayment(
             grant,
             reservation,
             ExecutionStop::NotEntered,
+            None,
             None,
         )?;
         scheduler.release_unused_completion(grant, reservation)?;
@@ -167,6 +169,7 @@ pub(super) fn recover(
         reservation,
         stop,
         Some((stopped_ns, finished_ns)),
+        None,
     )?;
     scheduler.release_unused_completion(dispatch, reservation)
 }
@@ -218,9 +221,10 @@ pub(super) fn settle(
         reservation,
         stop,
         Some((stopped_ns, begin_ns)),
+        Some(cost_ns),
     )?;
     let turn = scheduler.begin_completion(cpu, reservation, placement, begin_ns)?;
-    if failed && scheduler.active_is_realtime(&dispatch)? && !(entered && cost_ns == 0) {
+    if failed && scheduler.active_is_realtime(&dispatch)? {
         scheduler.revoke_realtime(dispatch.thread)?;
     }
     let result =

@@ -27,10 +27,25 @@ impl Message {
         endpoint_generation: u64,
         payload: &[u8],
     ) -> Result<Self, Error> {
-        if !sender.valid()
-            || request_id == 0
-            || endpoint_generation == 0
-            || payload.len() > PAYLOAD_BYTES
+        Self::capture(
+            sender,
+            request_id,
+            endpoint_generation,
+            payload.len(),
+            |out| {
+                out.copy_from_slice(payload);
+                Ok(())
+            },
+        )
+    }
+    fn capture(
+        sender: Identity,
+        request_id: u64,
+        endpoint_generation: u64,
+        length: usize,
+        copy: impl FnOnce(&mut [u8]) -> Result<(), Error>,
+    ) -> Result<Self, Error> {
+        if !sender.valid() || request_id == 0 || endpoint_generation == 0 || length > PAYLOAD_BYTES
         {
             return Err(Error::Format);
         }
@@ -46,11 +61,11 @@ impl Message {
         {
             bytes[i * 8..i * 8 + 8].copy_from_slice(&v.to_le_bytes());
         }
-        bytes[32..36].copy_from_slice(&(payload.len() as u32).to_le_bytes());
-        bytes[40..40 + payload.len()].copy_from_slice(payload);
+        bytes[32..36].copy_from_slice(&(length as u32).to_le_bytes());
+        copy(&mut bytes[HEADER_BYTES..HEADER_BYTES + length])?;
         Ok(Self {
             bytes,
-            len: (40 + payload.len()) as u16,
+            len: (HEADER_BYTES + length) as u16,
         })
     }
     pub fn bytes(&self) -> &[u8] {
@@ -71,6 +86,12 @@ impl Message {
     fn u64_at(&self, at: usize) -> u64 {
         u64::from_le_bytes(self.bytes[at..at + 8].try_into().unwrap())
     }
+}
+/// Frozen input for one directional route. Preparing it borrows no queue
+/// slot and spends no request key. Only the live endpoint can admit it.
+pub struct PreparedSend {
+    endpoint: Endpoint,
+    message: Message,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReceiveTicket {
@@ -220,13 +241,62 @@ impl<const N: usize> DirectionalEndpoint<N> {
         if limit == 0 || limit > N {
             return Err(Error::Format);
         }
+        self.auth_send(actor, generation)?;
+        let message = Message::copied(actor, request, generation, payload)?;
+        self.enqueue(&message, limit)
+    }
+
+    fn auth_send(&self, actor: Identity, generation: u64) -> Result<(), Error> {
         if actor.id != self.sender.id {
             return Err(Error::Auth);
         }
         if actor != self.sender || generation != self.identity.generation || self.closed {
             return Err(Error::Stale);
         }
-        let message = Message::copied(actor, request, generation, payload)?;
+        Ok(())
+    }
+
+    /// Copy the verified user span directly into the protected frame. The
+    /// callback cannot modify its header. Never retain a mapping across a wait.
+    pub fn prepare_send(
+        &self,
+        actor: Identity,
+        generation: u64,
+        request: u64,
+        length: usize,
+        copy: impl FnOnce(&mut [u8]) -> Result<(), Error>,
+    ) -> Result<PreparedSend, Error> {
+        self.auth_send(actor, generation)?;
+        Ok(PreparedSend {
+            endpoint: self.identity,
+            message: Message::capture(actor, request, generation, length, copy)?,
+        })
+    }
+
+    /// Revalidate both endpoints on every attempted publication. A parked
+    /// sender retains the exact prepared frame on backpressure.
+    pub fn send_prepared_wait(
+        &mut self,
+        actor: Identity,
+        prepared: &PreparedSend,
+        nonblocking: bool,
+        deadline: u64,
+        now: u64,
+    ) -> Result<bool, Error> {
+        self.auth_send(actor, prepared.message.endpoint_generation())?;
+        if prepared.endpoint != self.identity || prepared.message.sender() != actor {
+            return Err(Error::Stale);
+        }
+        Self::send_result(
+            self.enqueue(&prepared.message, N),
+            nonblocking,
+            deadline,
+            now,
+        )
+    }
+
+    fn enqueue(&mut self, message: &Message, limit: usize) -> Result<(), Error> {
+        let request = message.request_id();
         // Every retained message was accepted before or at send_hi.
         // A strictly newer ID cannot be a replay. Older IDs still need
         // exact custody checks, including a DONE receive awaiting ACK.
@@ -243,14 +313,14 @@ impl<const N: usize> DirectionalEndpoint<N> {
                 )
                 .find(|m| m.request_id() == request)
             {
-                return if *old == message {
+                return if old == message {
                     Ok(())
                 } else {
                     Err(Error::Conflict)
                 };
             }
             if request == self.send_hi {
-                return if self.last_send == Some(message) {
+                return if self.last_send.as_ref() == Some(message) {
                     Ok(())
                 } else {
                     Err(Error::Conflict)
@@ -261,10 +331,10 @@ impl<const N: usize> DirectionalEndpoint<N> {
         if self.len >= limit {
             return Err(Error::Again);
         }
-        self.queue[(self.head + self.len) % N] = Some(message);
+        self.queue[(self.head + self.len) % N] = Some(*message);
         self.len += 1;
         self.send_hi = request;
-        self.last_send = Some(message);
+        self.last_send = Some(*message);
         Ok(())
     }
     /// One scheduler-owned blocking send attempt. `Ok(false)` means the
@@ -285,7 +355,20 @@ impl<const N: usize> DirectionalEndpoint<N> {
         deadline: u64,
         now: u64,
     ) -> Result<bool, Error> {
-        match self.send(actor, generation, request, payload) {
+        Self::send_result(
+            self.send(actor, generation, request, payload),
+            nonblocking,
+            deadline,
+            now,
+        )
+    }
+    fn send_result(
+        result: Result<(), Error>,
+        nonblocking: bool,
+        deadline: u64,
+        now: u64,
+    ) -> Result<bool, Error> {
+        match result {
             Ok(()) => Ok(true),
             Err(Error::Again) if !nonblocking => {
                 if deadline <= now {
@@ -366,6 +449,25 @@ impl<const N: usize> DirectionalEndpoint<N> {
         });
         Ok(ticket)
     }
+    /// Prove that a failed output preflight still belongs to this live
+    /// receiver, before any native ticket or completion credit was acquired.
+    /// A sender may already have queued a message during the wait.
+    pub(super) fn verify_unreserved_observer(
+        &self,
+        actor: Identity,
+        generation: u64,
+        seq: u64,
+    ) -> Result<(), Error> {
+        self.auth_receive(actor, generation)?;
+        if self.receive_slot.reservation.is_some() {
+            return Err(Error::Busy);
+        }
+        if self.hi.checked_add(1) != Some(seq) {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+
     /// True only when `seq` is the exact next sequence and no message is
     /// queued: a blocking adapter may yield its turn and repeat this call.
     /// A sequence gap, a retired sequence, a held completion and any
@@ -523,6 +625,58 @@ impl<const N: usize> DirectionalEndpoint<N> {
         self.closed && self.receive_slot.reservation.is_none() && self.len == 0
     }
 }
+
+impl DirectionalEndpoint<1> {
+    /// A stopped single-slot owner can reserve custody for the entire route
+    /// before releasing anything. A failed transfer leaves the original
+    /// receipt and head together, including a newer head behind a DONE copy.
+    /// An empty route passes two absent values and never invents an ACK.
+    pub fn transfer_fenced(
+        &mut self,
+        accept: impl FnOnce(Option<(&ReceiveTicket, bool)>, Option<&Message>) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        if !self.closed || self.identity.id == 0 {
+            return Err(Error::Busy);
+        }
+        let held = self
+            .receive_slot
+            .reservation
+            .as_ref()
+            .map(|r| (&r.ticket, r.phase == Phase::Done));
+        let head = self.queue[0].as_ref();
+        if self.len != usize::from(head.is_some()) {
+            return Err(Error::Conflict);
+        }
+        if let Some((ticket, done)) = held
+            && (ticket.endpoint != self.identity
+                || ticket.seq != self.hi
+                || self.retired.checked_add(1) != Some(ticket.seq)
+                || (!done && Some(ticket.message()) != head)
+                || (done && head.is_some_and(|m| m.request_id() <= ticket.message().request_id())))
+        {
+            return Err(Error::Conflict);
+        }
+        for message in head
+            .into_iter()
+            .chain(held.map(|(ticket, _)| ticket.message()))
+        {
+            if message.sender() != self.sender
+                || message.endpoint_generation() != self.identity.generation
+            {
+                return Err(Error::Stale);
+            }
+        }
+        accept(held, head)?;
+        if let Some((ticket, _)) = held {
+            self.retired = ticket.seq;
+            self.receive_slot.reservation = None;
+        }
+        self.queue[0] = None;
+        self.len = 0;
+        Ok(())
+    }
+}
+
 /// Wire adapter for native SVC64 0x30/0x31. The architecture caller
 /// passes actual saved registers, stable copied input or fully preflighted
 /// output, and the exact registered endpoint. Check the real cap table

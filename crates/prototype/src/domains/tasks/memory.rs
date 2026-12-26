@@ -1,8 +1,10 @@
 use super::memory_cold::{
-    ColdCancelOutcome, ColdKey, ColdReadTicket, ColdRefill, ColdWaiterKey, ColdWaiterState,
+    ColdCancelOutcome, ColdKey, ColdReadTicket, ColdRefill, ColdStagedPage, ColdWaiterKey,
+    ColdWaiterState,
 };
 use super::{UNSET, valid_key};
 use crate::domains::{Action, Error, ObjectKey, PolicyStamp};
+mod private_cpu;
 pub const PAGE_BYTES: u64 = 4096;
 const ORDINARY_OWNERS: usize = 64;
 const OWNERS: usize = ORDINARY_OWNERS + 8;
@@ -40,6 +42,12 @@ pub trait ColdPageBackend: MemoryBackend {
         content: u64,
         frame: usize,
     ) -> Result<(), Error>;
+}
+
+/// Copy a stable, complete page into an unpublished frame. No CPU alias or
+/// DMA writer may escape the synchronous call, including on failure.
+pub trait StagedPageBackend: MemoryBackend {
+    fn copy_staged(&mut self, frame: usize, bytes: &[u8; 4096]) -> Result<(), Error>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,6 +127,7 @@ struct Region {
     writable: bool,
     draining: bool,
     cold: bool,
+    private_cpu: bool,
     // Bumped on each read-only alias install/release. A caller's expected
     // generation is a compare-and-swap token, not a reused slot number.
     map_generation: u64,
@@ -420,6 +429,7 @@ impl<const P: usize, const R: usize> Memory<P, R> {
             writable,
             draining: false,
             cold: false,
+            private_cpu: false,
             map_generation: 0,
         });
         Ok(())
@@ -475,6 +485,10 @@ impl<const P: usize, const R: usize> Memory<P, R> {
                 };
             }
         }
+        if r.private_cpu {
+            // Only the growth transaction may prepare or publish these pages.
+            return Err(Error::NotReady);
+        }
         self.install_anonymous(oi, r, page, backend, |backend, frame| backend.zero(frame))
     }
 
@@ -511,9 +525,12 @@ impl<const P: usize, const R: usize> Memory<P, R> {
             owner: key,
             address: page,
             mapped: false,
-            uncertain: true,
+            uncertain: !r.private_cpu,
         };
         self.owners[oi].as_mut().ok_or(Error::Stale)?.used += 1;
+        if r.private_cpu {
+            return Ok(frame);
+        }
         self.counters.faults = self.counters.faults.saturating_add(1);
         backend.map(key, page, frame, r.writable)?;
         self.frames[frame].kind = Kind::Anonymous {
@@ -588,6 +605,42 @@ impl<const P: usize, const R: usize> Memory<P, R> {
         cold: &mut ColdRefill,
         backend: &mut impl ColdPageBackend,
     ) -> Result<usize, Error> {
+        self.restore_from(map, ticket, cold, backend, |backend, content, frame| {
+            backend.copy_refill(ticket, content, frame)
+        })
+    }
+
+    /// Use the ordinary staged-page backend with a completed cold read.
+    /// The bytes cannot be substituted between ticket verification and copy.
+    pub fn restore_staged_cold(
+        &mut self,
+        map: ColdMapping,
+        source: &ColdStagedPage<'_>,
+        cold: &mut ColdRefill,
+        backend: &mut impl StagedPageBackend,
+    ) -> Result<usize, Error> {
+        self.restore_from(
+            map,
+            source.ticket,
+            cold,
+            backend,
+            |backend, content, frame| {
+                if source.content != content {
+                    return Err(Error::Stale);
+                }
+                backend.copy_staged(frame, source.bytes)
+            },
+        )
+    }
+
+    fn restore_from<B: MemoryBackend>(
+        &mut self,
+        map: ColdMapping,
+        ticket: ColdReadTicket,
+        cold: &mut ColdRefill,
+        backend: &mut B,
+        copy: impl FnOnce(&mut B, u64, usize) -> Result<(), Error>,
+    ) -> Result<usize, Error> {
         let ri = self.cold_region(map)?;
         let region = self.regions[ri].ok_or(Error::Stale)?;
         let oi = self.owner(map.owner)?;
@@ -606,7 +659,7 @@ impl<const P: usize, const R: usize> Memory<P, R> {
         let content = cold.ready_for_install(map.waiter, ticket)?;
         let frame =
             self.install_anonymous(oi, region, region.base, backend, |backend, frame| {
-                backend.copy_refill(ticket, content, frame)
+                copy(backend, content, frame)
             })?;
         cold.finish_waiter(map.waiter, region.map_generation, true)?;
         self.regions[ri].as_mut().ok_or(Error::Stale)?.cold = false;
@@ -895,6 +948,17 @@ impl<const P: usize, const R: usize> Memory<P, R> {
         maximum: usize,
         backend: &mut impl MemoryBackend,
     ) -> Result<ReclaimProgress, Error> {
+        self.unmap_region(key, base, maximum, None, backend)
+    }
+
+    fn unmap_region(
+        &mut self,
+        key: ObjectKey,
+        base: u64,
+        maximum: usize,
+        private_generation: Option<u64>,
+        backend: &mut impl MemoryBackend,
+    ) -> Result<ReclaimProgress, Error> {
         let oi = self.owner(key)?;
         if maximum == 0 {
             return Err(Error::Range);
@@ -904,8 +968,12 @@ impl<const P: usize, const R: usize> Memory<P, R> {
             .iter()
             .position(|r| r.is_some_and(|r| r.owner == key && r.base == base))
             .ok_or(Error::NotFound)?;
-        if self.regions[ri].is_some_and(|r| r.cold) {
+        let region = self.regions[ri].ok_or(Error::Stale)?;
+        if region.cold || region.private_cpu && private_generation.is_none() {
             return Err(Error::Busy);
+        }
+        if private_generation.is_some_and(|g| !region.private_cpu || g != region.map_generation) {
+            return Err(Error::Stale);
         }
         if self.shared_aliases.iter().flatten().any(|a| {
             a.owner == key
@@ -925,12 +993,19 @@ impl<const P: usize, const R: usize> Memory<P, R> {
             if released == maximum {
                 break;
             }
-            if let Kind::Anonymous { owner, address, .. } = self.frames[i].kind
+            if let Kind::Anonymous {
+                owner,
+                address,
+                mapped,
+                uncertain,
+            } = self.frames[i].kind
                 && owner == key
                 && address >= base
                 && address < end
             {
-                backend.revoke(key, address, i)?;
+                if mapped || uncertain {
+                    backend.revoke(key, address, i)?;
+                }
                 self.frames[i].kind = Kind::Anonymous {
                     owner: key,
                     address,
@@ -1076,6 +1151,36 @@ impl<const P: usize, const R: usize> Memory<P, R> {
         now: u64,
         backend: &mut impl MemoryBackend,
     ) -> Result<CacheHandle, Error> {
+        self.cache_with(object, page, now, backend, false, |backend, frame| {
+            backend.load_cache(object, page, frame)
+        })
+    }
+
+    /// The loader already completed outside the owner gate. On pressure,
+    /// retire at most one eligible page before admitting the staged bytes.
+    /// No post-load error causes another I/O or an unproved frame reuse.
+    pub fn cache_staged_page(
+        &mut self,
+        object: ObjectKey,
+        page: u64,
+        now: u64,
+        bytes: &[u8; 4096],
+        backend: &mut impl StagedPageBackend,
+    ) -> Result<CacheHandle, Error> {
+        self.cache_with(object, page, now, backend, true, |backend, frame| {
+            backend.copy_staged(frame, bytes)
+        })
+    }
+
+    fn cache_with<B: MemoryBackend>(
+        &mut self,
+        object: ObjectKey,
+        page: u64,
+        now: u64,
+        backend: &mut B,
+        staged: bool,
+        load: impl FnOnce(&mut B, usize) -> Result<(), Error>,
+    ) -> Result<CacheHandle, Error> {
         self.time(now)?;
         valid_key(object)?;
         if let Some(handle) = self.found_cache(object, page)? {
@@ -1083,7 +1188,13 @@ impl<const P: usize, const R: usize> Memory<P, R> {
             return Ok(handle);
         }
         self.counters.cache_misses = self.counters.cache_misses.saturating_add(1);
-        if self.stats().cache_pages >= self.cache_limits(now).0 {
+        let grant = self.cache_limits(now).0;
+        let mut usage = self.stats();
+        if staged && grant > 0 && (usage.cache_pages >= grant || usage.free_pages == 0) {
+            let progress = self.reclaim_for_fault(now, backend)?;
+            usage.cache_pages -= progress.released;
+        }
+        if usage.cache_pages >= grant {
             return Err(Error::Again);
         }
         let frame = self.free_frame(false)?;
@@ -1094,7 +1205,7 @@ impl<const P: usize, const R: usize> Memory<P, R> {
             object,
             page,
         };
-        backend.load_cache(object, page, frame)?;
+        load(backend, frame)?;
         self.frames[frame].kind = Kind::Cache {
             object,
             page,
@@ -1164,8 +1275,29 @@ impl<const P: usize, const R: usize> Memory<P, R> {
         now: u64,
         backend: &mut impl MemoryBackend,
     ) -> Result<ReclaimProgress, Error> {
+        self.reclaim_bounded(pressure_pages, now, usize::MAX, backend)
+    }
+
+    /// Synchronous fault recovery has a one-page release budget. Idle
+    /// cleanup keeps its independently configured batch.
+    pub fn reclaim_for_fault(
+        &mut self,
+        now: u64,
+        backend: &mut impl MemoryBackend,
+    ) -> Result<ReclaimProgress, Error> {
+        self.reclaim_bounded(1, now, 1, backend)
+    }
+
+    fn reclaim_bounded(
+        &mut self,
+        pressure_pages: usize,
+        now: u64,
+        maximum: usize,
+        backend: &mut impl MemoryBackend,
+    ) -> Result<ReclaimProgress, Error> {
         self.time(now)?;
         let (grant, batch) = self.cache_limits(now);
+        let batch = batch.min(maximum);
         // A failed synchronous load still owns its frame until drop_cache
         // proves stop. Both it and stale pages need idle cleanup even below
         // the grant. Neither debt is paid by dropping a healthy cache hit.

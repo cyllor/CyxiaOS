@@ -1,10 +1,13 @@
 //! F10/F08 adapter for a selected CPU supply control group. The F08 registry
 //! and the planner's per-step guarantees must come from their actual owners.
 //! This code does not register devices, execute commands or infer telemetry.
-use super::{DegradationReason, EnergyPolicyError, ModeAuthority, ModeRequest, ModeState};
+use super::{
+    DegradationReason, EnergyPolicyError, MAX_ACCEPTED_OBLIGATIONS, ModeAuthority, ModeRequest,
+    ModeState, PolicyMode, experience::RequestBinding,
+};
 use crate::security::device_query_v040::{
     DeviceDenial, DeviceIoModel, MAX_POWER_MEMBERS, PowerApplyReceipt, PowerApplyRequest,
-    PowerApplyStatus, PowerMemberReadback,
+    PowerApplyStatus, PowerAuthorization, PowerGroup, PowerMemberReadback,
 };
 
 /// F12 supply lower bound for one affected contract at every successive
@@ -23,6 +26,7 @@ pub enum GroupError {
     Device(DeviceDenial),
     Protected,
     IncompleteSupply,
+    RequestBinding,
     Stale,
 }
 
@@ -42,11 +46,13 @@ impl From<DeviceDenial> for GroupError {
 /// transactions, including groups whose independence was not established.
 /// A pending intent pins the request and the complete admitted contract set.
 pub struct GroupPower<'a> {
-    state: ModeState,
+    pub(super) state: ModeState,
+    pub(super) requests: [Option<RequestBinding>; MAX_ACCEPTED_OBLIGATIONS],
     devices: &'a mut DeviceIoModel,
     pending: Option<PowerApplyRequest>,
     obligation: Option<u64>,
-    last_transition: (u64, u64),
+    pub(super) last_transition: (u64, u64),
+    pub(super) latest: Option<PowerApplyStatus>,
     observed_ns: u64,
     suspended: bool,
     late: bool,
@@ -56,10 +62,12 @@ impl<'a> GroupPower<'a> {
     pub fn new(state: ModeState, devices: &'a mut DeviceIoModel) -> Self {
         Self {
             state,
+            requests: [None; MAX_ACCEPTED_OBLIGATIONS],
             devices,
             pending: None,
             obligation: None,
             last_transition: (0, 0),
+            latest: None,
             observed_ns: 0,
             suspended: false,
             late: false,
@@ -74,8 +82,11 @@ impl<'a> GroupPower<'a> {
         self.suspended
     }
 
-    fn protected(&self) -> bool {
-        self.pending.is_some() || self.late || self.devices.power_obligation_count() != 0
+    pub(super) fn protected(&self) -> bool {
+        self.pending.is_some()
+            || self.late
+            || self.state.degradation().is_some()
+            || self.devices.power_obligation_count() != 0
     }
 
     pub fn set_suspended(&mut self, suspended: bool) -> Result<(), GroupError> {
@@ -91,6 +102,28 @@ impl<'a> GroupPower<'a> {
             return Err(GroupError::Protected);
         }
         self.state.admit_obligation(key)?;
+        Ok(())
+    }
+
+    /// Only the platform control owner may publish the next plan. The
+    /// configuration and F08 authorities are checked independently. This
+    /// does not commit a mode, move an obligation, or change supply.
+    pub fn publish_transition(
+        &mut self,
+        owner: &ModeAuthority,
+        authority: &PowerAuthorization,
+        next: PowerGroup,
+    ) -> Result<(), GroupError> {
+        if self.suspended || self.pending.is_some() || self.devices.power_obligation_count() != 0 {
+            return Err(GroupError::Protected);
+        }
+        let effective = self.state.effective().ok_or(GroupError::Stale)?;
+        ModeState::check_capability(owner)?;
+        ModeState::check_record_authority(effective, owner)?;
+        if authority.principal != owner.owner.id || next.group_id != owner.scope.raw() {
+            return Err(GroupError::Policy(EnergyPolicyError::AuthorityMismatch));
+        }
+        self.devices.publish_power_transition(authority, next)?;
         Ok(())
     }
 
@@ -113,7 +146,12 @@ impl<'a> GroupPower<'a> {
         if now_ns < self.observed_ns
             || transition <= self.last_transition
             || self.state.desired().is_some_and(|previous| {
-                previous.scope != intent.scope || previous.request_key == intent.request_key
+                previous.scope != intent.scope
+                    || previous.request_key == intent.request_key
+                    || previous.config_generation > intent.config_generation
+                    || previous.policy_version > intent.policy_version
+                    || (previous.owner.id == intent.owner.id
+                        && previous.owner.generation > intent.owner.generation)
             })
         {
             return Err(GroupError::Stale);
@@ -146,6 +184,7 @@ impl<'a> GroupPower<'a> {
         self.state.submit(intent, owner, now_ns)?;
         self.state.owner_commit(owner, now_ns)?;
         self.last_transition = transition;
+        self.latest = None;
         self.pending = Some(apply);
         self.observed_ns = now_ns;
         Ok(())
@@ -161,6 +200,25 @@ impl<'a> GroupPower<'a> {
         members: &[PowerMemberReadback],
         now_ns: u64,
     ) -> Result<PowerApplyReceipt, GroupError> {
+        // For this entry point each Applied observation certifies the
+        // committed mode. A fallback must use readback_effective instead.
+        let mode = self.state.committed().ok_or(GroupError::Stale)?.mode;
+        self.readback_effective(owner, observed_request, members, now_ns, mode, None)
+    }
+
+    /// Record the mode actually observed, including firmware degradation.
+    /// An incomplete group can never publish the supplied effective mode.
+    /// A degraded or late outcome protects prior work and allows only an
+    /// explicitly versioned new transition to restore ordinary admission.
+    pub fn readback_effective(
+        &mut self,
+        owner: &ModeAuthority,
+        observed_request: &PowerApplyRequest,
+        members: &[PowerMemberReadback],
+        now_ns: u64,
+        effective: PolicyMode,
+        degradation: Option<DegradationReason>,
+    ) -> Result<PowerApplyReceipt, GroupError> {
         let apply = self.pending.ok_or(GroupError::Stale)?;
         if *observed_request != apply || now_ns < self.observed_ns {
             return Err(GroupError::Stale);
@@ -170,10 +228,13 @@ impl<'a> GroupPower<'a> {
         // an old obligation. Publish the staged state only on full success.
         let mut candidate = self.state;
         let late = now_ns >= committed.expires_at_ns;
+        if effective != committed.mode && degradation.is_none() {
+            return Err(GroupError::Policy(EnergyPolicyError::DegradationRequired));
+        }
         candidate.owner_readback(
             owner,
-            committed.mode,
-            late.then_some(DegradationReason::LateReadback),
+            effective,
+            degradation.or(late.then_some(DegradationReason::LateReadback)),
         )?;
         let receipt = match self.obligation {
             None => self.devices.apply_power_readback(&apply, members)?,
@@ -182,6 +243,7 @@ impl<'a> GroupPower<'a> {
                 .reconcile_power_readback(&apply, key, members)?,
         };
         self.observed_ns = now_ns;
+        self.latest = Some(receipt.status);
         self.obligation = receipt.obligation_ref;
         if receipt.status == PowerApplyStatus::Applied {
             self.state = candidate;

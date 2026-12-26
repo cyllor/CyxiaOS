@@ -18,6 +18,8 @@
 //! * [`DeviceSubmitModel::submit_with_access`] additionally binds a protected
 //!   F03 reservation at that same admission point. An exact retry must present
 //!   the original binding. A queue completion alone never settles the view.
+//!   [`DeviceSubmitModel::settle_access`] checks the retained binding and
+//!   completion before handing the result back to the F03 stop owner.
 //! * [`DeviceSubmitModel::query_completion`] only returns a fact that was
 //!   published through [`DeviceSubmitModel::publish_completion`]; otherwise
 //!   the answer is `Pending`. The immutable fact is `(seq, outcome)`, and an
@@ -59,7 +61,9 @@ use crate::security::device_query_v040::CapabilityFact;
 pub use crate::security::device_query_v040::{
     Authorization, CAP_QUEUE, CAP_SYNC, CapabilitySupport, DeviceIdentity, SCOPE_DEVICE_RESET,
 };
-use cyxia_contracts::device_access::{AccessIntent, AccessReservation, BoundAccess};
+use cyxia_contracts::device_access::{
+    AccessIntent, AccessOutcome, AccessReservation, AccessSettlement, BoundAccess,
+};
 
 /// Schema version of this source-level pure model (not an ABI or wire schema).
 pub const DEVICE_SUBMIT_MODEL_VERSION: u16 = 1;
@@ -962,6 +966,38 @@ impl DeviceSubmitModel {
             state_version: record.state_version,
             reserved_credits: record.submit.credits,
         })
+    }
+
+    /// Join the retained submission to its stop owner without consuming a
+    /// queue credit or manufacturing physical evidence. Cancel and an early
+    /// stop callback cannot substitute for a published completion. The outer
+    /// result is the admission check, the inner result belongs to F03.
+    pub fn settle_access<S: AccessSettlement>(
+        &self,
+        request: &CompletionQueryRequest,
+        settlement: S,
+    ) -> Result<S::Output, SubmitDenial> {
+        let reply = self.query_completion(request)?;
+        let index = self
+            .submission_index(reply.submit.submit_id)
+            .ok_or(SubmitDenial::Stale)?;
+        let intent = self.submissions[index]
+            .and_then(|record| record.access)
+            .ok_or(SubmitDenial::Conflict)?;
+        if reply.submit.bind(intent) != settlement.binding() {
+            return Err(SubmitDenial::Conflict);
+        }
+        let CompletionState::Published(fact) = reply.state else {
+            return Err(SubmitDenial::Unknown);
+        };
+        if fact.seq != settlement.completion_sequence() {
+            return Err(SubmitDenial::Sequence);
+        }
+        Ok(settlement.settle(match fact.outcome {
+            CompletionOutcome::Success => AccessOutcome::Success,
+            CompletionOutcome::Failed => AccessOutcome::Failed,
+            CompletionOutcome::Unknown => AccessOutcome::Unknown,
+        }))
     }
 
     /// Publish one trusted device completion fact. A new fact must carry the

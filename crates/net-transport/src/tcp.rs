@@ -233,11 +233,10 @@ impl<'a, P: Port> Tcp<'a, P> {
     }
 
     #[cfg(feature = "tool-effects")]
-    pub(crate) fn check_tool_send(
+    fn check_tool_peer(
         &self,
         ticket: ConnectionTicket,
         current: ConnectionKey,
-        len: usize,
     ) -> Result<(), Error> {
         let peer = IpEndpoint::new(Ipv4Address::from(current.address).into(), current.port);
         if self.tool_ticket != Some((ticket, current))
@@ -245,11 +244,57 @@ impl<'a, P: Port> Tcp<'a, P> {
             || self.config.peer != current.address
             || self.config.peer_port != current.port
             || self.remote() != Some(peer)
-            || self.state()? != State::Established
         {
             return Err(Error::Peer);
         }
+        Ok(())
+    }
+
+    #[cfg(feature = "tool-effects")]
+    pub(crate) fn check_tool_send(
+        &self,
+        ticket: ConnectionTicket,
+        current: ConnectionKey,
+        len: usize,
+    ) -> Result<(), Error> {
+        self.check_tool_peer(ticket, current)?;
+        if self.state()? != State::Established {
+            return Err(Error::Peer);
+        }
         self.check_send_capacity(len)
+    }
+
+    /// Offer one bounded contiguous prefix to the protocol owner. A refused
+    /// prefix consumes zero TCP bytes and stays in the original RX ring.
+    #[cfg(feature = "tool-effects")]
+    pub(crate) fn offer_tool_bytes<E>(
+        &mut self,
+        ticket: ConnectionTicket,
+        current: ConnectionKey,
+        limit: usize,
+        accept: impl FnOnce(&[u8]) -> Result<(), E>,
+    ) -> Result<Result<usize, E>, Error> {
+        self.check_tool_peer(ticket, current)?;
+        if !matches!(self.state()?, State::Established | State::CloseWait) {
+            return Err(Error::Closed);
+        }
+        let socket = self.sockets.get_mut::<Socket>(self.socket);
+        if !socket.can_recv() {
+            return Err(if socket.may_recv() {
+                Error::WouldBlock
+            } else {
+                Error::Closed
+            });
+        }
+        socket
+            .recv(|queued| {
+                let n = queued.len().min(limit);
+                match accept(&queued[..n]) {
+                    Ok(()) => (n, Ok(n)),
+                    Err(error) => (0, Err(error)),
+                }
+            })
+            .map_err(|_| Error::Socket)
     }
 
     /// Match the exact socket generation and wait for the final reset/FIN

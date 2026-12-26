@@ -34,7 +34,7 @@ def source_program():
         '#[path = "' + str(ADAPTER.with_suffix("") / "observation.rs") + '"] mod observation;',
     ))
     implementation = "\n".join(block(native, signature) for signature in (
-        "pub(super) struct Turn {", "fn root_slot(", "fn stopped(", "pub(super) fn settle_dispatch(", "fn settled(",
+        "pub(super) struct Turn {", "fn root_slot(", "fn stopped(", "pub(super) fn settle_dispatch(", "pub(super) fn settled(",
         "fn missed(", "pub(super) fn dispatched(", "pub(super) fn terminal(", "pub(super) fn unusable(",
     ))
     # Count status observations without substituting the scheduler's answer.
@@ -339,6 +339,35 @@ fn closing_epoch_forbids_sleep_completion_without_refunding_cpu() {
     assert_eq!(status.failure,Some(RealtimeFailure::Revoked));
     assert!(!status.completed);
     assert!(!events().iter().any(|event|event.0=="RT_COMPLETE"));
+}
+
+#[test]
+fn closing_epoch_cannot_publish_an_exit_even_after_the_final_cpu_debit() {
+    for close_after_debit in [false, true] {
+        let(mut s,d)=setup(true);
+        let result=if close_after_debit {
+            s.cancel_unstarted(d,0).unwrap();
+            let pair=s.dispatch_with_completion_reserve(SLOT,layout(),0,MS,0,MS/4).unwrap().unwrap();
+            s.confirm_dispatch_stopped(pair.completion(), |_| Ok(domains::tasks::ExecutionStop::Returned)).unwrap();
+            let turn=s.begin_completion(SLOT,pair.completion(),layout(),MS/2).unwrap();
+            s.complete(pair.dispatch(),MS/2,RunState::Exited,MS/2).unwrap();
+            let result=s.complete_completion(SLOT,turn,MS/4,MS);
+            assert_eq!(result,Ok(()));
+            LIVE.store(false,Ordering::Release);
+            adapter::settled(&mut s,pair.dispatch(),MS/2,MS,RunState::Exited,None,result)
+        } else {
+            LIVE.store(false,Ordering::Release);
+            adapter::settle_dispatch(&mut s,d,MS/2,MS,
+                adapter::Turn{state:RunState::Exited,entered:true,failed:false,periodic_sleep:None})
+        };
+        assert_eq!(result,Err(ScheduleError::Expired));
+        let status=s.realtime_status(task()).unwrap().unwrap();
+        assert_eq!(status.failure,Some(RealtimeFailure::Revoked));
+        assert!(!status.completed);
+        assert_eq!(status.consumed_ns,MS/2);
+        assert_eq!(s.cpu_spent_ns(SLOT),Ok(MS/2 + if close_after_debit {MS/4} else {0}));
+        assert!(!events().iter().any(|event|event.0=="RT_COMPLETE"));
+    }
 }
 
 #[test]

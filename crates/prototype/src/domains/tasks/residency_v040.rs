@@ -1,13 +1,12 @@
-//! Candidate-only F03 pure model for the R7.10 `MemoryDescribe`,
+//! F03 candidate bookkeeping for the R7.10 `MemoryDescribe`,
 //! `ResidencyRequest`, `ResidencyFinalize`, `AIBufferPrepare` and
 //! `AIBufferRetire` interface families.
 //!
-//! This is an **unlinked host-side model**. It does not execute a syscall,
-//! change the native ABI, touch page tables or a real allocator, and it is
-//! called by no domain, scheduler, resource ledger, security gate or device
-//! path. F12 admission/credit, F13 grants, F08 real device commands, fences
-//! and stops, and F01/F05 backing are not connected. The R7.10 package stays
-//! Proposed and every formal gate stays NOT_RUN.
+//! The explicit private CPU growth path allocates and releases ordinary
+//! frames through the caller's Memory and MemoryBackend. Device reservations
+//! can be joined to the F08 submission model. Neither path adds a syscall or
+//! changes the native ABI. F12 admission, F13 grants, real device commands,
+//! fences, stop and F01/F05 backing require their respective owners.
 //!
 //! The model only owns KV residency bookkeeping (`KVVersion`,
 //! `ResidencyTicket`, `AccessLease`, `AIBufferPrepare`/`AIBufferRetire`) in
@@ -90,7 +89,9 @@
 //!
 //! # Not modelled (remaining gaps)
 //!
-//! No ordinary-page allocator, real backing/page-table/TLB/cache state,
+//! The explicit private CPU path uses Memory's ordinary frame allocator,
+//! owner quota and MemoryBackend mapping/revocation. The separate logical
+//! ticket path has no real backing/page-table/TLB/cache state,
 //! physical F08 submission/completion/fence evidence, F12 combined grants and
 //! in-flight/peak accounting, F13 authorization revocation, F01 capability or
 //! F05 persistence. There is no data-plane access implementation: `read`/
@@ -101,9 +102,11 @@
 //! generations are local model constants or caller-supplied values, not
 //! frozen deployment parameters or wire encodings.
 
+mod growth;
 mod transfer;
 use cyxia_contracts::device_access::BoundAccess;
-pub use transfer::DeviceAccess;
+pub use growth::{PrivateCpuGrant, PrivateGrowth};
+pub use transfer::{DeviceAccess, DeviceRetirement};
 
 /// Version of this source-level candidate model (not an ABI/wire schema).
 pub const RESIDENCY_MODEL_VERSION: u16 = 1;
@@ -462,6 +465,7 @@ struct VersionRecord {
     leases: u32,
     writers: u32,
     map_generation: u64,
+    private_cpu: Option<growth::PrivateBacking>,
 }
 
 #[derive(Clone, Copy)]
@@ -480,6 +484,7 @@ struct BufferRecord {
     view: BufferView,
     pins: u16,
     staged: bool,
+    abort_staging: bool,
     binding: Option<BoundAccess>,
 }
 
@@ -487,6 +492,7 @@ enum BufferClose {
     Unbound,
     Complete(BoundAccess),
     AbortStaging(BoundAccess),
+    HoldWrites(BoundAccess),
 }
 
 fn pages_for_bytes(bytes: u64) -> Result<usize, ResidencyError> {
@@ -771,6 +777,7 @@ impl ResidencyModel {
             leases: 0,
             writers: 0,
             map_generation: 0,
+            private_cpu: None,
         });
         self.keys[key_slot] = Some(KeyRecord {
             key: version.key,
@@ -859,6 +866,7 @@ impl ResidencyModel {
             leases: 0,
             writers: 0,
             map_generation: 0,
+            private_cpu: None,
         });
         if let Some(record) = self.keys[key_index].as_mut() {
             record.generation = next_generation;
@@ -881,7 +889,7 @@ impl ResidencyModel {
         if caller != record.kv.principal {
             return Err(ResidencyError::Auth);
         }
-        let mut resident_pages = 0usize;
+        let mut resident_pages = record.private_cpu.map_or(0, |private| private.held);
         for ticket in self.tickets.iter().flatten() {
             if ticket.version == record.kv
                 && matches!(
@@ -976,6 +984,9 @@ impl ResidencyModel {
         let current = self.versions[key.current].ok_or(ResidencyError::Stale)?;
         if current.state != VersionState::Current || current.kv != request.version {
             return Err(ResidencyError::Stale);
+        }
+        if current.private_cpu.is_some() {
+            return Err(ResidencyError::Busy);
         }
         let domain_index = self
             .domain_index(request.target)
@@ -1412,6 +1423,7 @@ impl ResidencyModel {
             view,
             pins: 0,
             staged,
+            abort_staging: false,
             binding: None,
         });
         Ok(view)
@@ -1506,12 +1518,17 @@ impl ResidencyModel {
         }
         match close {
             BufferClose::Unbound if record.binding.is_some() => return Err(ResidencyError::Busy),
-            BufferClose::Complete(access) | BufferClose::AbortStaging(access)
+            BufferClose::Complete(access)
+            | BufferClose::AbortStaging(access)
+            | BufferClose::HoldWrites(access)
                 if record.binding != Some(access) =>
             {
                 return Err(ResidencyError::Stale);
             }
             BufferClose::AbortStaging(_) if !record.staged => return Err(ResidencyError::Invalid),
+            BufferClose::Complete(_) if record.abort_staging => {
+                return Err(ResidencyError::Conflict);
+            }
             _ => {}
         }
         if proof.map_generation != record.view.map_generation
@@ -1522,9 +1539,11 @@ impl ResidencyModel {
         if record.pins > 0 {
             return Err(ResidencyError::Pinned);
         }
-        if !proof.complete() {
+        if !proof.complete() || matches!(close, BufferClose::HoldWrites(_)) {
             if let Some(record) = self.buffers[index].as_mut() {
                 record.view.state = BufferState::HoldUnknown;
+                // A late stop must still discard the failed destination.
+                record.abort_staging |= matches!(close, BufferClose::AbortStaging(_));
             }
             return Ok(BufferRetireOutcome {
                 state: BufferState::HoldUnknown,

@@ -135,6 +135,33 @@ pub unsafe fn init_cpu_accounting() {
     }
 }
 
+/// Read the comparator paired with ticks() and arm(). The timer owner
+/// may tighten an active wakeup, but must not enable a masked interrupt.
+#[inline(always)]
+pub fn active_deadline() -> Option<u64> {
+    let (control, deadline): (u64, u64);
+    unsafe {
+        #[cfg(feature = "virtual-timer")]
+        asm!(
+            "mrs {control}, cntv_ctl_el0",
+            "mrs {deadline}, cntv_cval_el0",
+            control = out(reg) control,
+            deadline = out(reg) deadline,
+            options(nostack, preserves_flags),
+        );
+        #[cfg(not(feature = "virtual-timer"))]
+        asm!(
+            "mrs {control}, cntp_ctl_el0",
+            "mrs {deadline}, cntp_cval_el0",
+            control = out(reg) control,
+            deadline = out(reg) deadline,
+            options(nostack, preserves_flags),
+        );
+    }
+    // ENABLE = 1, IMASK = 0. ISTATUS is independent of those two bits.
+    (control & 3 == 1).then_some(deadline)
+}
+
 /// # Safety
 /// Caller owns the selected timer interrupt and has installed its handler.
 #[inline(always)]

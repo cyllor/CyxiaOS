@@ -12,6 +12,12 @@ from pathlib import Path
 
 
 REFERENCE_SOURCES = frozenset((
+    "crates/prototype/src/domains/tasks/compute_result_v040.rs",
+    "crates/prototype/src/domains/tasks/compute_result_v040/retained_batch.rs",
+    "crates/kernel-core/src/security/file_service_v4/bindings.rs",
+    "crates/kernel-core/src/v0302/time_quality_v040.rs",
+    "crates/arch-aarch64/src/timer.rs",
+    "kernel/src/platform/virt/virtio_dma_stop.rs",
     "kernel/src/arch/aarch64/smp/cpu_inventory.rs",
     "kernel/src/arch/aarch64/production/signed_business/task_services/child_admission.rs",
     "kernel/src/arch/aarch64/production/signed_resident/activity.rs",

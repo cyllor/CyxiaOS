@@ -813,6 +813,56 @@ fn verify_snapshot<I: EpochBlockIo>(
     Ok(())
 }
 
+/// Resolve a protected single-page FILE through the same namespace and
+/// current ACL as regular reads. Historical receipts grant no read right.
+pub(super) fn read_binding_page<I: EpochBlockIo>(
+    writer: &mut RedoWriter<'_, I>,
+    owner: &Owner<'_>,
+    object: Object,
+    principal: Principal,
+    live_view_epoch: u64,
+    write_seq: u64,
+    scratch: &mut [u8; BLOCK],
+) -> Result<(), Error> {
+    let system = owner.mounted.baseline_system().ok_or(Error::Unauthorized)?;
+    let id = usize::from(object.inode);
+    if id == 0 || id >= inode_limit(owner) || excluded(owner, system, id) {
+        return Err(Error::Unauthorized);
+    }
+    let current = match &owner.mounted.snapshot {
+        Some(snapshot) => snapshot.protection.ok_or(Error::Stale)?.live_view_epoch,
+        None => 0,
+    };
+    if current != live_view_epoch {
+        return Err(Error::Stale);
+    }
+    verify_snapshot(writer, owner, scratch)?;
+    writer.read_committed(inode_home(id), scratch)?;
+    let inode = Inode::decode(inode_row(scratch, id))?;
+    writer.read_committed(acl_home(home(system, SystemKind::Acl)?, id), scratch)?;
+    let acl = Acl::decode(acl_row(scratch, id))?;
+    if inode.kind != 1
+        || inode.generation != object.generation
+        || acl.inode_id != id as u32
+        || acl.state != 1
+        || acl.parent != inode.parent
+        || acl.inode_generation != object.generation
+        || acl.acl_generation != object.acl_generation
+        || acl.principal != principal
+        || acl.owner_rights & (1 << 8) == 0
+    {
+        return Err(Error::Unauthorized);
+    }
+    if inode.size != BLOCK as u64 || inode.durable_write_seq != write_seq {
+        return Err(Error::Stale);
+    }
+    let data = inode.physical(0)?;
+    if !(CANONICAL_BUSINESS_START..BLOCK_COUNT).contains(&data) {
+        return Err(Error::Unauthorized);
+    }
+    writer.read_committed(data, scratch)
+}
+
 fn resolve_directory<I: EpochBlockIo>(
     writer: &mut RedoWriter<'_, I>,
     owner: &Owner<'_>,

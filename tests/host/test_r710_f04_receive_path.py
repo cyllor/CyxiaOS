@@ -47,8 +47,8 @@ HARNESS = Path(__file__).with_name("r710_f04_receive_path_harness.rs.in")
 
 FEATURE = "v040-ipc-wait-bridge-trial"
 # `#[test]` functions in the harness source for each cfg configuration.
-FEATURE_ON_TESTS = 29
-FEATURE_OFF_TESTS = 12
+FEATURE_ON_TESTS = 34
+FEATURE_OFF_TESTS = 14
 
 
 def _brace_end(source: str, opening: int) -> int:
@@ -159,7 +159,7 @@ class F04ReceivePathEvidence(unittest.TestCase):
             ],
             "/*__TASK_METHODS__*/": "\n".join(
                 _object_method(signed, method)
-                for method in ("has_task_cap", "check_task_cap", "task_info", "revoke")
+                for method in ("has_task_cap", "check_task_cap", "task_info", "next_event_id", "revoke")
             ),
             "/*__RECV_TOP__*/": _receive_queue_source(receive),
             "/*__WAIT__*/": wait.rstrip("\n"),

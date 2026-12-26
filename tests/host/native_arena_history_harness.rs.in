@@ -145,11 +145,11 @@ impl Group{
         let mut group=group(false);let req=request(&group,1);
         let mut regs=[0;31];regs[0]=101;regs[1]=0x9000;
         assert_eq!(group.runtime_arena_wait4(&regs),Ok(None));terminal(&mut group,1);
-        SCHEDULER.with(|scheduler|scheduler.borrow_mut().busy=true);group.runtime_arena_wake();
+        SCHEDULER.with(|scheduler|scheduler.borrow_mut().busy=true);group.poll_arena();
         assert_eq!(group.runtime.contexts[0].wake_result,Some(101));
         assert!(!group.runtime.processes[1].record.wait_committed);
         assert_eq!(with_d02(|owner|owner.query(req.caller,req.request_id)),Ok(d02::State::Created(identity(1))));
-        group.runtime_arena_wake();assert!(group.runtime.contexts[1].birth.is_some());
+        group.poll_arena();assert!(group.runtime.contexts[1].birth.is_some());
         consume_reply(&mut group,101);SCHEDULER_AVAILABLE.set(false);group.runtime_release_zombies();
         assert!(group.runtime.contexts[1].birth.is_some());assert_eq!(group.runtime.processes[0].record.spawn_frontier,0);
         SCHEDULER_AVAILABLE.set(true);group.runtime_release_zombies();assert_eq!(group.runtime.processes[1].record.phase(),Phase::Vacant);

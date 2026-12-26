@@ -355,7 +355,7 @@ pub(super) fn settled(
     }
     let revoke = !super::is_live_epoch(dispatch.core_generation);
     if revoke {
-        scheduler.revoke_realtime(dispatch.thread)?;
+        scheduler.revoke_realtime_publication(&dispatch)?;
     }
     let complete = result.is_ok()
         && state == RunState::Blocked

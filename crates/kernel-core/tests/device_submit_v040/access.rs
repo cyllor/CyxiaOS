@@ -5,6 +5,10 @@ use cyxia_prototype::domains::tasks::residency_v040::*;
 const CPU: u64 = 1;
 
 fn prepared() -> (ResidencyModel, BufferView) {
+    prepared_on(CPU)
+}
+
+fn prepared_on(source: u64) -> (ResidencyModel, BufferView) {
     let mut memory = ResidencyModel::new();
     memory.register_cpu_domain(CPU, 4).unwrap();
     memory
@@ -25,7 +29,7 @@ fn prepared() -> (ResidencyModel, BufferView) {
             principal: PRINCIPAL,
             expected_generation: 1,
             version,
-            target: CPU,
+            target: source,
             bytes: version.length,
             mode: version.mode,
         })
@@ -329,4 +333,211 @@ fn staging_and_residency_share_destination_capacity_until_stop() {
             .map_generation,
         view.map_generation
     );
+}
+
+#[test]
+fn retained_completion_checks_authority_submit_and_sequence_before_retiring() {
+    let (mut memory, view) = prepared();
+    let mut device = setup();
+    let request = submit_request(view.request);
+    let (receipt, binding) = device
+        .submit_with_access(&request, &mut memory.access_reservation(&view).unwrap())
+        .unwrap();
+    let query = CompletionQueryRequest {
+        authority: request.authority,
+        submit: receipt.submit,
+    };
+    let finish = |memory: &mut ResidencyModel, device: &DeviceSubmitModel, query, sequence| {
+        device.settle_access(
+            &query,
+            memory
+                .access_retirement(&view, binding, sequence, stop(view))
+                .unwrap(),
+        )
+    };
+    assert_eq!(
+        finish(&mut memory, &device, query, 1),
+        Err(SubmitDenial::Unknown)
+    );
+    let plain = submit(&mut device, 11);
+    publish(&mut device, plain, 1, CompletionOutcome::Success, 1).unwrap();
+    assert_eq!(
+        finish(
+            &mut memory,
+            &device,
+            CompletionQueryRequest {
+                submit: plain,
+                ..query
+            },
+            1
+        ),
+        Err(SubmitDenial::Conflict)
+    );
+    device.cancel_drain(&cancel_drain_request()).unwrap();
+    publish(
+        &mut device,
+        receipt.submit,
+        2,
+        CompletionOutcome::Success,
+        1,
+    )
+    .unwrap();
+    assert_eq!(
+        finish(&mut memory, &device, query, 1),
+        Err(SubmitDenial::Sequence)
+    );
+    let mut foreign = query;
+    foreign.authority.principal += 1;
+    assert!(finish(&mut memory, &device, foreign, 2).is_err());
+    let mut stale = query;
+    stale.submit.queue_generation += 1;
+    assert_eq!(
+        finish(&mut memory, &device, stale, 2),
+        Err(SubmitDenial::Stale)
+    );
+    let mut wrong = binding;
+    wrong.submit_id += 1;
+    assert!(matches!(
+        memory.access_retirement(&view, wrong, 2, stop(view)),
+        Err(ResidencyError::Stale)
+    ));
+    assert_eq!(memory.buffer_view(view.request), Some(view));
+    assert_eq!(memory.ai_buffer_pages(), 1);
+    assert_eq!(memory.domain_usage(CPU).unwrap().residency_pages, 2);
+    assert_eq!(
+        finish(&mut memory, &device, query, 2)
+            .unwrap()
+            .unwrap()
+            .buffer_pages_released,
+        1
+    );
+    assert_eq!(memory.domain_usage(CPU).unwrap().residency_pages, 0);
+    assert!(matches!(
+        memory.access_retirement(&view, binding, 2, stop(view)),
+        Err(ResidencyError::Stale)
+    ));
+}
+
+#[test]
+fn completion_is_not_stop_and_unsuccessful_staging_preserves_the_source() {
+    for outcome in [CompletionOutcome::Failed, CompletionOutcome::Unknown] {
+        let (mut memory, view) = prepared();
+        let mut device = setup();
+        let request = submit_request(view.request);
+        let (receipt, binding) = device
+            .submit_with_access(&request, &mut memory.access_reservation(&view).unwrap())
+            .unwrap();
+        let query = CompletionQueryRequest {
+            authority: request.authority,
+            submit: receipt.submit,
+        };
+        publish(&mut device, receipt.submit, 1, outcome, 1).unwrap();
+        let mut pending = stop(view);
+        pending.dma_stopped = false;
+        let held = device
+            .settle_access(
+                &query,
+                memory
+                    .access_retirement(&view, binding, 1, pending)
+                    .unwrap(),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(held.state, BufferState::HoldUnknown);
+        assert_eq!(memory.ai_buffer_pages(), 1);
+        assert_eq!(memory.domain_usage(CPU).unwrap().residency_pages, 2);
+        assert_eq!(
+            memory.ai_buffer_retire_bound(&view, binding, stop(view)),
+            Err(ResidencyError::Conflict)
+        );
+        let done = device
+            .settle_access(
+                &query,
+                memory
+                    .access_retirement(&view, binding, 1, stop(view))
+                    .unwrap(),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(done.buffer_pages_released, 1);
+        assert_eq!(memory.domain_usage(CPU).unwrap().residency_pages, 2);
+        memory
+            .access_check(
+                view.lease_generation,
+                view.version,
+                view.offset,
+                view.bytes,
+                AccessKind::Read,
+            )
+            .unwrap();
+        memory.access_lease_release(view.lease_generation).unwrap();
+        assert_eq!(memory.domain_usage(CPU).unwrap().residency_pages, 0);
+    }
+}
+
+#[test]
+fn unknown_in_place_write_quarantines_the_only_copy_even_after_stop() {
+    let (mut memory, view) = prepared_on(A.persistent_id);
+    let mut device = setup();
+    let request = submit_request(view.request);
+    let (receipt, binding) = device
+        .submit_with_access(&request, &mut memory.access_reservation(&view).unwrap())
+        .unwrap();
+    let query = CompletionQueryRequest {
+        authority: request.authority,
+        submit: receipt.submit,
+    };
+    publish(
+        &mut device,
+        receipt.submit,
+        1,
+        CompletionOutcome::Unknown,
+        1,
+    )
+    .unwrap();
+    let done = device
+        .settle_access(
+            &query,
+            memory
+                .access_retirement(&view, binding, 1, stop(view))
+                .unwrap(),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(done.state, BufferState::HoldUnknown);
+    assert_eq!(
+        memory
+            .domain_usage(A.persistent_id)
+            .unwrap()
+            .residency_pages,
+        2
+    );
+    assert_eq!(memory.ai_buffer_pages(), 1);
+    assert_eq!(
+        memory.access_check(
+            view.lease_generation,
+            view.version,
+            view.offset,
+            view.bytes,
+            AccessKind::Read
+        ),
+        Err(ResidencyError::Busy)
+    );
+    assert_eq!(
+        memory.access_lease_release(view.lease_generation),
+        Err(ResidencyError::Busy)
+    );
+    // An explicit owner disposal drops both the possibly modified backing
+    // and its last lease. The completion path never publishes an output.
+    memory
+        .ai_buffer_retire_bound(&view, binding, stop(view))
+        .unwrap();
+    assert_eq!(
+        memory
+            .domain_usage(A.persistent_id)
+            .unwrap()
+            .residency_pages,
+        0
+    );
+    assert!(memory.lease(view.lease_generation).is_none());
 }

@@ -52,6 +52,7 @@ fn publication_requires_every_live_cpu_and_is_immutable_until_shutdown() {
 
 #[test]
 fn absent_or_unknown_vector_state_keeps_only_verified_scalar_targets() {
+    use cyxia_kernel_core::security::hal_capability_v040::{FeatureReport, FeatureSet};
     for (field, valid) in [
         (0x00, true),
         (0x11, true),
@@ -65,7 +66,20 @@ fn absent_or_unknown_vector_state_keeps_only_verified_scalar_targets() {
         assert!(facts.seal(&boot(), 3));
         assert!(facts.context(0, 0).is_some());
         assert_eq!(facts.context(1, SECOND).is_some(), valid);
-        assert!(facts.irq(1, SECOND).is_some());
+        let mut irq = facts.irq(1, SECOND).unwrap();
+        let observation = facts.irq_record(1, SECOND, irq).unwrap();
+        assert_eq!(observation.generation, irq.generation);
+        let FeatureReport::Known(features) = observation.features else {
+            panic!("registered scalar CPU must report its capabilities");
+        };
+        assert!(features.contains_all(FeatureSet::SCALAR));
+        assert_eq!(features.contains_all(FeatureSet::SIMD), valid);
+        assert_eq!(features.contains_all(FeatureSet::FP), valid);
+        irq.generation += 1;
+        assert_eq!(facts.irq_record(1, SECOND, irq), None);
+        irq.generation -= 1;
+        irq.topology += 1;
+        assert_eq!(facts.irq_record(1, SECOND, irq), None);
     }
     let facts = BootInventory::new();
     for (freq, pfr0, mmfr0) in [(0, FULL, 0), (FREQ, 0, 0), (FREQ, FULL, 15 << 28)] {
@@ -161,4 +175,77 @@ fn simultaneous_readers_cannot_see_an_unpublished_or_mixed_generation() {
         assert!(facts.seal(&boot(), 3));
     });
     assert_ne!(facts.context(0, 0), facts.context(1, SECOND));
+}
+
+#[test]
+fn cold_binding_requires_the_entire_boot_resource_and_the_registered_bus_identity() {
+    use cyxia_contracts::virtio::{Deployment, Registration, VirtioFunction};
+    let mut info = boot();
+    let resource = VirtioMmioResource {
+        base: PhysAddr(0x0a00_0000),
+        len: 512,
+        irq: 48,
+    };
+    info.virtio_count = 1;
+    info.virtio[0] = resource;
+    let facts = BootInventory::new();
+    let function = VirtioFunction::Mmio {
+        version: 2,
+        vendor: 0x1234,
+        device: 4,
+    };
+    let changed = VirtioFunction::Mmio {
+        version: 2,
+        vendor: 0x5678,
+        device: 4,
+    };
+    let driver = Registration::resolve(function, Deployment::NATIVE).unwrap();
+    let address = resource.base.0;
+    assert_eq!(
+        facts.authorized_device(address, 4, || panic!("unpublished")),
+        None
+    );
+    assert!(facts.register(0, 0, FREQ, FULL, 0));
+    assert!(facts.register(1, SECOND, FREQ, FULL, 0));
+    assert!(facts.seal(&info, 3));
+    assert_eq!(
+        facts.authorized_device(address, 4, || panic!("unbound")),
+        None
+    );
+    assert!(facts.matches_resource(resource));
+    for other in [
+        VirtioMmioResource {
+            irq: 49,
+            ..resource
+        },
+        VirtioMmioResource {
+            base: PhysAddr(address + 512),
+            ..resource
+        },
+        VirtioMmioResource {
+            len: 1024,
+            ..resource
+        },
+    ] {
+        assert!(!facts.matches_resource(other));
+        assert!(!facts.bind_device(other, function, driver, Deployment::NATIVE));
+    }
+    assert!(!facts.bind_device(resource, changed, driver, Deployment::NATIVE));
+    assert!(!facts.bind_device(resource, function, driver, Deployment::LINUX_EVENT_INDEX));
+    assert!(facts.bind_device(resource, function, driver, Deployment::NATIVE));
+    assert!(!facts.bind_device(resource, function, driver, Deployment::NATIVE));
+    assert_eq!(
+        facts.authorized_device(address, 2, || panic!("wrong device")),
+        None
+    );
+    assert_eq!(
+        facts.authorized_device(address + 4, 4, || panic!("wrong mapping")),
+        None
+    );
+    assert_eq!(facts.authorized_device(address, 4, || None), None);
+    assert_eq!(facts.authorized_device(address, 4, || Some(changed)), None);
+    assert_eq!(
+        facts.authorized_device(address, 4, || Some(function)),
+        facts.device(address)
+    );
 }

@@ -1049,3 +1049,192 @@ fn power_readback_tracks_members_and_reconciles_only_the_original_transition() {
         Err(DeviceDenial::Stale)
     );
 }
+
+#[test]
+fn one_complete_device_readback_fences_the_proposal_until_the_owner_advances() {
+    let mut model = setup_power();
+    let auth = power_auth(GROUP_ID, CONTROL_EPOCH, 1);
+    let request = power_request(auth);
+    let done = [A, B].map(|identity| PowerMemberReadback {
+        identity,
+        device_generation: GEN,
+        capability_version: CAP_VERSION,
+        outcome: PowerMemberOutcome::Applied,
+    });
+    model.apply_power_readback(&request, &done).unwrap();
+    assert_eq!(
+        model.apply_power_readback(&request, &done),
+        Err(DeviceDenial::Stale)
+    );
+    assert_eq!(
+        model.check_power_request(&request),
+        Err(DeviceDenial::Stale)
+    );
+}
+
+#[test]
+fn power_publication_requires_full_prior_completion_and_the_same_live_authority() {
+    let mut model = setup_power();
+    let auth = power_auth(GROUP_ID, CONTROL_EPOCH, 1);
+    let request = power_request(auth);
+    let done = [A, B].map(|identity| PowerMemberReadback {
+        identity,
+        device_generation: GEN,
+        capability_version: CAP_VERSION,
+        outcome: PowerMemberOutcome::Applied,
+    });
+    let next = PowerGroup {
+        transition_epoch: TRANSITION_EPOCH + 1,
+        proposal_version: PROPOSAL_VERSION + 1,
+        ..power_group()
+    };
+    assert_eq!(
+        model.publish_power_transition(&auth, next),
+        Err(DeviceDenial::Conflict)
+    );
+    let mut partial = done;
+    partial[1].outcome = PowerMemberOutcome::Unknown;
+    let held = model
+        .apply_power_readback(&request, &partial)
+        .unwrap()
+        .obligation_ref
+        .unwrap();
+    assert_eq!(
+        model.publish_power_transition(&auth, next),
+        Err(DeviceDenial::Conflict)
+    );
+    assert_eq!(model.power_obligation_count(), 1);
+    model
+        .reconcile_power_readback(&request, held, &done)
+        .unwrap();
+    for invalid in [
+        PowerGroup {
+            control_epoch: CONTROL_EPOCH + 1,
+            ..next
+        },
+        PowerGroup {
+            transition_epoch: TRANSITION_EPOCH,
+            ..next
+        },
+        PowerGroup {
+            proposal_version: PROPOSAL_VERSION,
+            ..next
+        },
+    ] {
+        assert_eq!(
+            model.publish_power_transition(&auth, invalid),
+            Err(DeviceDenial::Stale)
+        );
+    }
+    let other = PowerAuthorization {
+        principal: PRINCIPAL + 1,
+        ..auth
+    };
+    model.install_power_authorization(other).unwrap();
+    assert_eq!(
+        model.publish_power_transition(&other, next),
+        Err(DeviceDenial::Denied)
+    );
+    let updated = PowerAuthorization {
+        authorization_generation: 2,
+        ..auth
+    };
+    model.install_power_authorization(updated).unwrap();
+    assert_eq!(
+        model.publish_power_transition(&auth, next),
+        Err(DeviceDenial::Stale)
+    );
+    model.publish_power_transition(&updated, next).unwrap();
+    assert_eq!(
+        model.apply_power_readback(&request, &done),
+        Err(DeviceDenial::Stale)
+    );
+    let published = PowerApplyRequest {
+        authority: updated,
+        transition_epoch: next.transition_epoch,
+        proposal_version: next.proposal_version,
+        ..request
+    };
+    assert_eq!(model.check_power_request(&published), Ok(2));
+    assert_eq!(
+        model
+            .apply_power_readback(&published, &done)
+            .unwrap()
+            .status,
+        PowerApplyStatus::Applied
+    );
+}
+
+#[test]
+fn revocation_blocks_replay_and_a_new_grant_can_reconcile_but_not_steal_the_ticket() {
+    let mut owner = setup_power();
+    let auth = power_auth(GROUP_ID, CONTROL_EPOCH, 1);
+    let request = power_request(auth);
+    let done = [A, B].map(|identity| PowerMemberReadback {
+        identity,
+        device_generation: GEN,
+        capability_version: CAP_VERSION,
+        outcome: PowerMemberOutcome::Applied,
+    });
+    let mut partial = done;
+    partial[0].outcome = PowerMemberOutcome::Unknown;
+    let ticket = owner
+        .apply_power_readback(&request, &partial)
+        .unwrap()
+        .obligation_ref
+        .unwrap();
+    let held = owner.power_obligation(ticket).unwrap();
+    owner.revoke_power_authorization(&auth).unwrap();
+    assert_eq!(
+        owner.install_power_authorization(auth),
+        Err(DeviceDenial::Stale)
+    );
+    assert_eq!(
+        owner.check_power_request(&request),
+        Err(DeviceDenial::Denied)
+    );
+    assert_eq!(
+        owner.reconcile_power_readback(&request, ticket, &done),
+        Err(DeviceDenial::Denied)
+    );
+    let other = PowerAuthorization {
+        principal: auth.principal + 1,
+        ..auth
+    };
+    owner.install_power_authorization(other).unwrap();
+    assert_eq!(
+        owner.reconcile_power_readback(&power_request(other), ticket, &done),
+        Err(DeviceDenial::Stale)
+    );
+    assert_eq!(owner.power_obligation(ticket), Some(held));
+    let fresh = PowerAuthorization {
+        authorization_generation: 2,
+        ..auth
+    };
+    owner.install_power_authorization(fresh).unwrap();
+    assert_eq!(
+        owner.revoke_power_authorization(&auth),
+        Err(DeviceDenial::Stale)
+    );
+    assert_eq!(
+        owner.reconcile_power_readback(&request, ticket, &done),
+        Err(DeviceDenial::Stale)
+    );
+    let query = power_request(fresh);
+    assert_eq!(
+        owner
+            .reconcile_power_readback(&query, ticket, &partial)
+            .unwrap()
+            .obligation_ref,
+        Some(ticket)
+    );
+    assert_eq!(owner.power_obligation(ticket), Some(held));
+    assert_eq!(
+        owner
+            .reconcile_power_readback(&query, ticket, &done)
+            .unwrap()
+            .status,
+        PowerApplyStatus::Applied
+    );
+    assert_eq!(owner.power_obligation_count(), 0);
+}

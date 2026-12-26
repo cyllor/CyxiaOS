@@ -754,8 +754,10 @@ impl Services {
     fn retire(&mut self, index: usize, old: NativeRole) -> Result<(), SvcError> {
         let selector = self.selector(index);
         if let Some(gate) = &mut self.attachments[index] {
-            gate.detach(old.actor, selector)
+            gate.begin_detach(old.actor, selector)
                 .map_err(|_| SvcError::Stale)?;
+            // This legacy event describes endpoint withdrawal only. Root
+            // retirement and custody are checked in finish_source_retirement.
             report_recovery(
                 "V0302_SIGNED_SOURCE_DETACHED",
                 old.actor.id,
@@ -768,6 +770,31 @@ impl Services {
             objects.retire(index).map_err(|_| SvcError::Conflict)?;
         }
         signed_control::retire_role(index, old, self.selector(index))
+    }
+
+    /// Called only after private IPC recovery has accepted the original
+    /// tickets. Closing the authenticated endpoint alone is not a stop proof.
+    #[cfg(cyxia_startup_catalog)]
+    fn finish_source_retirement(&mut self, index: usize, old: NativeRole) -> Result<(), Error> {
+        if !signed_control::optional_source(old.role) {
+            return Ok(());
+        }
+        let verify = |actor: Identity| {
+            if actor == old.actor && super::role_loader::role_stop_verified(index, actor) {
+                Ok(())
+            } else {
+                Err(Error::Denied)
+            }
+        };
+        #[cfg(not(cyxia_control_plane_disabled))]
+        if old.role == Role::Security {
+            with_finding_custody(|custody| custody.retire_stopped_source(old.actor, verify))?;
+        }
+        let selector = self.selector(index);
+        if let Some(gate) = &mut self.attachments[index] {
+            gate.finish_detach(old.actor, selector, verify)?;
+        }
+        Ok(())
     }
 
     #[cfg(cyxia_startup_catalog)]
@@ -786,6 +813,13 @@ impl Services {
         {
             return Err(SvcError::Stale);
         }
+        // A stale or still-closing attachment must fail before any
+        // replacement view, custody or audit transport becomes visible.
+        let staged = self.attachments[index]
+            .as_ref()
+            .map(|gate| gate.prepare_restore(policy.boot_epoch(), old.actor, next.actor, selector))
+            .transpose()
+            .map_err(|_| SvcError::Stale)?;
         signed_control::restore_role(
             index,
             old,
@@ -805,9 +839,8 @@ impl Services {
                 _ => SvcError::Unauthorized,
             })?;
         }
-        if let Some(gate) = &mut self.attachments[index] {
-            gate.restore(policy.boot_epoch(), old.actor, next.actor, selector)
-                .map_err(|_| SvcError::Stale)?;
+        if let Some(gate) = staged {
+            self.attachments[index] = Some(gate);
             report_recovery(
                 "V0302_SIGNED_SOURCE_REATTACHED",
                 next.actor.id,
@@ -2728,16 +2761,25 @@ fn turn(
                 recovery::record_role_failure(member.actor, *esr, *far)
                     .map_err(|_| Error::Denied)?;
             }
+            #[cfg(cyxia_startup_catalog)]
+            let closed = services.retire(index, member).is_ok();
+            // A failed optional endpoint withdrawal must not skip root
+            // invalidation or custody of the already admitted private IPC.
             retire_stopped_role(index, member)?;
             #[cfg(cyxia_startup_catalog)]
             {
-                suspend_finding_role(member)?;
                 if let Some(objects) = services.objects.as_mut() {
-                    objects.retire(index).map_err(|_| Error::Denied)?;
+                    if !closed {
+                        objects.retire(index).map_err(|_| Error::Denied)?;
+                    }
                     objects
                         .recover_stopped(index, member)
                         .map_err(|_| Error::Denied)?;
                 }
+                if !closed {
+                    return Err(Error::Denied);
+                }
+                services.finish_source_retirement(index, member)?;
             }
             task.context = user::Context::empty();
             Ok::<(), Error>(())
@@ -2833,6 +2875,9 @@ fn recover_role_step(
                     .map_err(|_| SvcError::Conflict)?;
             }
             if closed {
+                services
+                    .finish_source_retirement(index, old)
+                    .map_err(|_| SvcError::Unauthorized)?;
                 Ok(RoleRecovery::Retired(stopped_evidence(index, old, stop)))
             } else {
                 Ok(RoleRecovery::Isolated)
@@ -3972,7 +4017,7 @@ fn run_tasks(
             #[cfg(cyxia_startup_catalog)]
             let recovering = recovering || recovery::has_pending_persistence()
                 || tasks.iter().any(|task| task.recovery.pending());
-            let limited = activity.update(role_window, counters, foreground, recovering);
+            let limited = activity.update(role_window, role_now, counters, foreground, recovering);
             if let Some(continuous) = budget.continuous.as_mut() {
                 continuous.limit_optional_reentry = limited;
             }

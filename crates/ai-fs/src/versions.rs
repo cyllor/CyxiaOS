@@ -3,7 +3,7 @@
 //! bounded by FILE_BYTES. Publication uses the ordinary write path. Neither a
 //! private edit nor a sealed reader is a durable FILE receipt.
 
-use super::{Error, FILE_BYTES, FileSystem, Inode, Kind};
+use super::{Error, FILE_BYTES, FileSystem, Inode, Kind, NODES, events::Action};
 use sha2::{Digest, Sha256};
 
 /// Live access facts supplied by the authorized owner at each operation.
@@ -184,13 +184,74 @@ impl FileSystem {
     /// revision and original bytes, then applies normal quota and write
     /// admission. No new open description or alternate cache is created.
     pub fn commit_private(&mut self, file: &PrivateFile, access: FileAccess) -> Result<u64, Error> {
-        let inode = file.base.pin.file;
-        let live = self.file_root(inode, access)?;
-        if live.revision != file.base.revision || live.source() != file.base {
+        self.commit_branch(&[file], access)
+    }
+
+    /// Publish disjoint private edits from one pinned workspace revision.
+    /// A stale member, duplicate inode or refused quota leaves every file
+    /// and its change stream untouched. Inodes retain their open pins.
+    pub fn commit_branch(
+        &mut self,
+        files: &[&PrivateFile],
+        access: FileAccess,
+    ) -> Result<u64, Error> {
+        if files.is_empty() || files.len() > NODES {
+            return Err(Error::InvalidDecision);
+        }
+        let mut seen = [false; NODES];
+        let mut growth = 0usize;
+        for file in files {
+            let inode = file.base.pin.file;
+            let live = self.file_root(inode, access)?;
+            if live.revision != file.base.revision || live.source() != file.base {
+                return Err(Error::Stale);
+            }
+            if seen[inode.index] {
+                return Err(Error::InvalidDecision);
+            }
+            seen[inode.index] = true;
+            growth = growth
+                .checked_add(file.len.checked_sub(live.bytes.len()).ok_or(Error::Stale)?)
+                .ok_or(Error::TooLarge)?;
+        }
+        let next = self.admit(false, growth)?;
+        for file in files {
+            self.write_admitted(file.base.pin.file.index, 0, &file.data[..file.len]);
+        }
+        self.changed(next);
+        for file in files {
+            self.record_change(file.base.pin.file.index, Action::Modify, 0);
+        }
+        Ok(next)
+    }
+
+    /// Publish only a complete output. The length check precedes the
+    /// branch CAS. A partial artifact may still be inspected via FileRoot::seal.
+    pub fn publish_output(
+        &mut self,
+        file: &PrivateFile,
+        access: FileAccess,
+        source_key: u64,
+        expected_bytes: u64,
+    ) -> Result<SealedFile, Error> {
+        if source_key == 0 || expected_bytes != file.len as u64 {
+            return Err(Error::InvalidDecision);
+        }
+        self.commit_private(file, access)?;
+        self.file_root(file.base.pin.file, access)?
+            .seal(source_key, expected_bytes)
+    }
+
+    pub(crate) fn sealed_head<'a>(
+        &'a self,
+        sealed: &SealedFile,
+        access: FileAccess,
+    ) -> Result<&'a [u8], Error> {
+        let root = self.file_root(sealed.version.base.pin.file, access)?;
+        if root.source() != sealed.version.base {
             return Err(Error::Stale);
         }
-        self.write_at(inode, 0, &file.data[..file.len])?;
-        Ok(self.revision)
+        Ok(root.bytes)
     }
 
     pub fn read_sealed(

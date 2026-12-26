@@ -1068,3 +1068,69 @@ fn timer_relocated_registration_refuses_old_delivery_and_drain() {
     timers.complete_fire(timer, new.arm_generation).unwrap();
     assert_eq!(timers.state(timer), None);
 }
+
+#[test]
+fn timer_close_after_rearm_must_drain_the_superseded_callback_before_reuse() {
+    for cancel in [false, true] {
+        let mut timers = Timers::new();
+        let mut clock = Clock::default();
+        let timer = key(9130);
+        timers.register(timer, TimerClass::HardDeadline, 0).unwrap();
+        let first = timers.arm(timer, 5, 1, &mut clock).unwrap();
+        assert_eq!(timers.poll(5, 1, &mut clock), Ok(1));
+        let next = timers.arm(timer, 8, 5, &mut clock).unwrap();
+        assert!(!timers.delivery_permitted(timer, first.arm_generation));
+        if cancel {
+            timers.cancel(timer, &mut clock).unwrap();
+            assert_eq!(timers.unregister(timer), Err(Error::Busy));
+        } else {
+            clock.cancel_fails = true;
+            assert_eq!(timers.close(timer, &mut clock), Err(Error::Io));
+            assert_eq!(timers.state(timer), Some(TimerState::Armed));
+            clock.cancel_fails = false;
+        }
+        assert_eq!(timers.close(timer, &mut clock), Ok(TimerClose::Draining));
+        assert_eq!(timers.state(timer), Some(TimerState::Pending));
+        assert_eq!(timers.unregister(timer), Err(Error::Busy));
+        assert_eq!(
+            timers.complete_fire(timer, next.arm_generation),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            timers.register(timer, TimerClass::Soft, 0),
+            Err(Error::Exists)
+        );
+        assert_eq!(timers.complete_fire(timer, first.arm_generation), Ok(()));
+        assert_eq!(timers.registered(), 0);
+        timers.register(timer, TimerClass::HardDeadline, 0).unwrap();
+        let actual = timers.arm(timer, 10, 5, &mut clock).unwrap();
+        assert!(actual.arm_generation > next.arm_generation);
+        assert_eq!(
+            timers.complete_fire(timer, first.arm_generation),
+            Err(Error::Stale)
+        );
+        assert_eq!(timers.poll(10, 1, &mut clock), Ok(1));
+        assert!(timers.delivery_permitted(timer, actual.arm_generation));
+    }
+}
+
+#[test]
+fn timer_due_replacement_waits_for_one_accepted_callback_per_slot() {
+    let mut timers = Timers::new();
+    let mut clock = Clock::default();
+    let timer = key(9131);
+    timers.register(timer, TimerClass::HardDeadline, 0).unwrap();
+    let first = timers.arm(timer, 5, 1, &mut clock).unwrap();
+    assert_eq!(timers.poll(5, 1, &mut clock), Ok(1));
+    let next = timers.arm(timer, 6, 5, &mut clock).unwrap();
+    assert_eq!(timers.poll(6, 1, &mut clock), Ok(0));
+    assert_eq!(
+        timers.complete_fire(timer, first.arm_generation),
+        Err(Error::Stale)
+    );
+    assert_eq!(timers.poll(7, 1, &mut clock), Ok(1));
+    assert_eq!(
+        clock.fired_generations,
+        vec![first.arm_generation, next.arm_generation]
+    );
+}

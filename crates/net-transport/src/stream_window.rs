@@ -263,6 +263,12 @@ struct StreamSlot<const CHUNKS: usize> {
     terminal_seq: Option<u64>,
     terminal_reported: bool,
     delivery: Delivery,
+    #[cfg(feature = "edge-observation")]
+    timing: experience::OutputTiming,
+    // One immutable FILE identity per tool stream, independent of the number
+    // of reply slots and never copied into every inbound chunk.
+    #[cfg(feature = "tool-file-effects")]
+    file: Option<cyxia_ai_fs::effect_receipt::FileBinding>,
     /// Delivery permits ring reuse only if no UNKNOWN receipt pins the slot.
     records: [Option<ChunkRecord>; CHUNKS],
 }
@@ -391,6 +397,10 @@ impl<const SLOTS: usize, const CHUNKS: usize> StreamWindow<SLOTS, CHUNKS> {
             terminal_seq: None,
             terminal_reported: false,
             delivery: Delivery::default(),
+            #[cfg(feature = "edge-observation")]
+            timing: experience::OutputTiming::default(),
+            #[cfg(feature = "tool-file-effects")]
+            file: None,
             records: [None; CHUNKS],
         });
         Ok(id)
@@ -490,7 +500,17 @@ impl<const SLOTS: usize, const CHUNKS: usize> StreamWindow<SLOTS, CHUNKS> {
         if CHUNKS == 0 {
             return Err(Error::Capacity);
         }
-        let record_index = (seq % CHUNKS as u64) as usize;
+        // Sequence zero remains the tool's original receipt even while the
+        // other slots turn over. A one-entry window has no reply capacity.
+        #[cfg(feature = "tool-effects")]
+        let reserved = usize::from(slot.records[0].is_some_and(|r| r.effect.is_some()));
+        #[cfg(not(feature = "tool-effects"))]
+        let reserved = 0;
+        if reserved == CHUNKS {
+            return Err(Error::Capacity);
+        }
+        let record_index =
+            reserved + ((seq - reserved as u64) % (CHUNKS - reserved) as u64) as usize;
         if let Some(record) = slot.records[record_index]
             && (!record.delivered || record.unknown)
         {

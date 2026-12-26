@@ -74,6 +74,7 @@ pub struct Attachment {
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum State {
     Initial,
+    Detaching,
     Detached,
     Restored,
 }
@@ -87,7 +88,7 @@ impl Attachment {
     }
 
     pub fn capture(&self, holder: Identity, selector: u64) -> Result<Session, Error> {
-        if self.state == State::Detached
+        if self.current().is_none()
             || holder != self.binding.holder
             || selector != self.binding.selector.get()
         {
@@ -122,11 +123,49 @@ impl Attachment {
     /// Kernel view of the authenticated capability used to fence work carried
     /// by a different role (the native deterministic controller).
     pub fn current(&self) -> Option<Session> {
-        (self.state != State::Detached).then_some(self.binding)
+        matches!(self.state, State::Initial | State::Restored).then_some(self.binding)
     }
 
-    pub fn detach(&mut self, holder: Identity, selector: u64) -> Result<(), Error> {
+    fn check_holder(&self, holder: Identity, selector: u64) -> Result<(), Error> {
         if holder != self.binding.holder || selector != self.binding.selector.get() {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+
+    /// Close ingress before withdrawing grants. The old source has no right
+    /// to deliver, but a retiring slot is not yet available for replacement.
+    pub fn begin_detach(&mut self, holder: Identity, selector: u64) -> Result<(), Error> {
+        self.check_holder(holder, selector)?;
+        if self.state != State::Detached {
+            self.state = State::Detaching;
+        }
+        Ok(())
+    }
+
+    /// The roster owner verifies root retirement and original receipt custody.
+    /// A failed proof keeps this slot closed and unavailable for reattachment.
+    pub fn finish_detach(
+        &mut self,
+        holder: Identity,
+        selector: u64,
+        verify_stop: impl FnOnce(Identity) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        self.check_holder(holder, selector)?;
+        match self.state {
+            State::Detached => return Ok(()),
+            State::Detaching => verify_stop(holder)?,
+            _ => return Err(Error::Stale),
+        }
+        self.state = State::Detached;
+        Ok(())
+    }
+
+    /// Single-turn withdrawal by a synchronous owner. Cannot bypass an
+    /// outstanding split-phase retirement.
+    pub fn detach(&mut self, holder: Identity, selector: u64) -> Result<(), Error> {
+        self.check_holder(holder, selector)?;
+        if self.state == State::Detaching {
             return Err(Error::Stale);
         }
         self.state = State::Detached;
@@ -142,6 +181,19 @@ impl Attachment {
         next: Identity,
         selector: u64,
     ) -> Result<(), Error> {
+        *self = self.prepare_restore(boot, old, next, selector)?;
+        Ok(())
+    }
+
+    /// Stage the next binding while its predecessor stays closed. The CPU0
+    /// owner publishes it only after all other grant owners have succeeded.
+    pub fn prepare_restore(
+        &self,
+        boot: u64,
+        old: Identity,
+        next: Identity,
+        selector: u64,
+    ) -> Result<Self, Error> {
         let new = Session::verified(boot, next, selector)?;
         if !old.valid()
             || old.id != next.id
@@ -150,7 +202,10 @@ impl Attachment {
             return Err(Error::Stale);
         }
         if self.state == State::Restored && self.binding == new {
-            return Ok(());
+            return Ok(Self {
+                binding: new,
+                state: State::Restored,
+            });
         }
         if self.state != State::Detached
             || self.binding.holder != old
@@ -159,9 +214,10 @@ impl Attachment {
         {
             return Err(Error::Stale);
         }
-        self.binding = new;
-        self.state = State::Restored;
-        Ok(())
+        Ok(Self {
+            binding: new,
+            state: State::Restored,
+        })
     }
 }
 
@@ -196,6 +252,49 @@ mod tests {
                 matches!(role.id(), 3 | 6 | 7 | 9 | 10)
             );
         }
+    }
+
+    #[test]
+    fn withdrawal_fences_immediately_but_rebind_waits_for_the_original_stop() {
+        let old = Identity {
+            id: 6,
+            generation: 4,
+        };
+        let new = Identity {
+            generation: 5,
+            ..old
+        };
+        let mut gate = Attachment::bind(3, old, 0x3c000).unwrap();
+        let captured = gate.current().unwrap();
+        assert_eq!(
+            gate.finish_detach(old, 0x3c000, |_| panic!()),
+            Err(Error::Stale)
+        );
+        gate.begin_detach(old, 0x3c000).unwrap();
+        assert!(gate.current().is_none());
+        assert_eq!(gate.validate(captured), Err(Error::Stale));
+        assert_eq!(gate.capture(old, 0x3c000), Err(Error::Stale));
+        assert_eq!(gate.detach(old, 0x3c000), Err(Error::Stale));
+        assert_eq!(
+            gate.finish_detach(new, 0x3c000, |_| panic!()),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            gate.finish_detach(old, 0x3c000, |_| Err(Error::Busy)),
+            Err(Error::Busy)
+        );
+        assert_eq!(gate.restore(3, old, new, 0x3c001), Err(Error::Stale));
+        gate.finish_detach(old, 0x3c000, |actor| {
+            assert_eq!(actor, old);
+            Ok(())
+        })
+        .unwrap();
+        gate.finish_detach(old, 0x3c000, |_| panic!()).unwrap();
+        let staged = gate.prepare_restore(3, old, new, 0x3c001).unwrap();
+        assert!(gate.current().is_none());
+        gate = staged;
+        assert!(gate.capture(new, 0x3c001).is_ok());
+        assert_eq!(gate.validate(captured), Err(Error::Stale));
     }
 
     #[test]

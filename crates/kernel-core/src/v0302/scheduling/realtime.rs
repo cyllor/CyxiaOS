@@ -343,6 +343,21 @@ impl<const N: usize> Task<N> {
             && self.grant.holds(ticket)
     }
 
+    /// Every waiting node, including a join with outstanding predecessors,
+    /// needs at least one more lease. Running or issued nodes still own
+    /// theirs. Recheck only when a retirement can add a waiting node.
+    fn insufficient_leases(&self) -> bool {
+        let remaining = self.grant.remaining_leases();
+        if remaining >= N {
+            return false;
+        }
+        self.branches
+            .iter()
+            .filter(|b| matches!(b, Branch::Waiting))
+            .count()
+            > remaining
+    }
+
     pub fn input(&self, ticket: Ticket, predecessor: usize) -> Result<u64, Error> {
         if self.state != State::Active
             || !self.issued(ticket)
@@ -422,7 +437,7 @@ impl<const N: usize> Task<N> {
         }
         self.grant.retire(ticket, None);
         self.branches[ticket.node()] = Branch::Waiting;
-        if self.grant.exhausted() {
+        if self.insufficient_leases() {
             self.close();
         }
         self.finish_stop();
@@ -547,7 +562,7 @@ impl<const N: usize> Task<N> {
             self.fence(true);
         }
         if self.lost_node_window()
-            || (self.grant.exhausted() && self.branches.contains(&Branch::Waiting))
+            || (self.branches[i] == Branch::Waiting && self.insufficient_leases())
         {
             self.close();
         }

@@ -122,7 +122,72 @@ struct PageMutation<'a> {
     live_view_epoch: u64,
     one_page_home: Option<u32>,
     dirty: Option<DirtyFile<'a>>,
+    cursor: Option<&'a DirtyFsyncCursor>,
     history_owns: &'a mut dyn FnMut(u32) -> Result<bool, Error>,
+}
+
+/// One live FILE dispatch retains the exact previous bound prefix across
+/// CPU0 turns. Only successful flush and readback advance it. A lost
+/// dispatch cannot adopt a BOUND row from the journal.
+#[derive(Default)]
+pub struct DirtyFsyncCursor {
+    previous: Option<(u32, u64)>,
+}
+
+impl DirtyFsyncCursor {
+    fn matches(&self, receipt: &FileReceiptV4) -> bool {
+        match self.previous {
+            None => receipt.status == ISSUED,
+            Some(previous) => {
+                receipt.status == BOUND
+                    && previous == (receipt.completed_prefix, receipt.commit_lsn)
+            }
+        }
+    }
+
+    /// Process at most one segment. A partial result keeps the same
+    /// admission and terminal cell in custody. DONE is returned only once.
+    pub fn advance<I: EpochBlockIo>(
+        &mut self,
+        writer: &mut RedoWriter<'_, I>,
+        job: &AuthorizedFsyncJob<'_>,
+        work: &mut FsyncWorkspace,
+        live_view_epoch: u64,
+        dirty: DirtyFile<'_>,
+        history_owns: impl FnMut(u32) -> Result<bool, Error>,
+        reserve: impl FnOnce(&RedoTransaction) -> Result<(), Error>,
+    ) -> Result<Option<(FileReceiptV4, CommittedRedo)>, Error> {
+        let progress = commit_dirty_segment(
+            writer,
+            job,
+            work,
+            live_view_epoch,
+            dirty,
+            Some(self),
+            history_owns,
+            reserve,
+        )?;
+        let FsyncProgress::Committed { receipt, redo } = progress else {
+            return Err(Error::Conflict);
+        };
+        let prefix = receipt.completed_prefix;
+        let terminal = match (self.previous, receipt.status) {
+            (None, BOUND) if prefix == 0 => false,
+            (Some((old, _)), BOUND)
+                if prefix > old && u64::from(prefix) < dirty.size && prefix % BLOCK as u32 == 0 =>
+            {
+                false
+            }
+            (Some((old, _)), DONE)
+                if prefix > old && u64::from(prefix) == dirty.size && receipt.result == 0 =>
+            {
+                true
+            }
+            _ => return Err(Error::Unknown),
+        };
+        self.previous = Some((prefix, receipt.commit_lsn));
+        Ok(terminal.then_some((receipt, redo)))
+    }
 }
 
 /// A pinned after-image in the frozen, ascending logical page order.
@@ -569,6 +634,7 @@ pub fn commit_authorized_page<I: EpochBlockIo>(
             live_view_epoch: view.live_view_epoch,
             one_page_home: Some(view.home),
             dirty: None,
+            cursor: None,
             history_owns: &mut history_owns,
         }),
         reserve,
@@ -584,6 +650,28 @@ pub fn commit_authorized_dirty<I: EpochBlockIo>(
     work: &mut FsyncWorkspace,
     live_view_epoch: u64,
     dirty: DirtyFile<'_>,
+    history_owns: impl FnMut(u32) -> Result<bool, Error>,
+    reserve: impl FnOnce(&RedoTransaction) -> Result<(), Error>,
+) -> Result<FsyncProgress, Error> {
+    commit_dirty_segment(
+        writer,
+        job,
+        work,
+        live_view_epoch,
+        dirty,
+        None,
+        history_owns,
+        reserve,
+    )
+}
+
+fn commit_dirty_segment<I: EpochBlockIo>(
+    writer: &mut RedoWriter<'_, I>,
+    job: &AuthorizedFsyncJob<'_>,
+    work: &mut FsyncWorkspace,
+    live_view_epoch: u64,
+    dirty: DirtyFile<'_>,
+    cursor: Option<&DirtyFsyncCursor>,
     mut history_owns: impl FnMut(u32) -> Result<bool, Error>,
     reserve: impl FnOnce(&RedoTransaction) -> Result<(), Error>,
 ) -> Result<FsyncProgress, Error> {
@@ -599,6 +687,7 @@ pub fn commit_authorized_dirty<I: EpochBlockIo>(
             live_view_epoch,
             one_page_home: None,
             dirty: Some(dirty),
+            cursor,
             history_owns: &mut history_owns,
         }),
         reserve,
@@ -828,6 +917,14 @@ fn commit_authorized_segment_inner<I: EpochBlockIo>(
         .find(|(_, record)| same_key(record, job.key))
         .ok_or(Error::Stale)?;
     let bind = receipt.status == ISSUED;
+    if let Some(cursor) = page.as_ref().and_then(|page| page.cursor) {
+        if !cursor.matches(&receipt) {
+            return Err(Error::Conflict);
+        }
+        if !bind {
+            writer.verify_receipt_commit(receipt_home, slot, &receipt)?;
+        }
+    }
     if receipt.owner_principal_id != principal.id
         || (!bind
             && (receipt.operation_digest != proposal.operation_digest

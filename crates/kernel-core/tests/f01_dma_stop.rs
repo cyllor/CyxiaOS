@@ -12,6 +12,7 @@ const VIRTIO_MMIO_BYTES: usize = 512;
 const NET: u64 = 0x0a00_0000;
 const BLOCK: u64 = NET + 512;
 static RESETS: AtomicUsize = AtomicUsize::new(0);
+static HEADER: AtomicUsize = AtomicUsize::new(0);
 
 mod cpu {
     use super::*;
@@ -30,6 +31,15 @@ pub enum Error {
 }
 
 struct Board;
+impl Board {
+    fn recheck_dma_binding(&self, mapping: usize, device: u32) -> Result<(), Error> {
+        assert_eq!(mapping as u64, HIGH + NET);
+        assert_eq!(device, 1);
+        (HEADER.load(Ordering::Relaxed) == 1)
+            .then_some(())
+            .ok_or(Error::Device)
+    }
+}
 struct MappedRegion {
     base: usize,
     len: usize,
@@ -75,7 +85,10 @@ fn queues_share_one_reset_obligation_and_reject_aliases_before_dma_claim() {
     // platform seam checks the full set and never dereferences the address.
     unsafe {
         assert_eq!(reset_registered_dma(one_queue), Err(Error::Device));
+        assert_eq!(reset_registered_dma(both), Err(Error::Device));
         assert_eq!(RESETS.load(Ordering::Relaxed), 0);
+        assert_eq!(registered_dma()[0], Some(both));
+        HEADER.store(1, Ordering::Relaxed);
         assert_eq!(reset_registered_dma(both), Ok(1));
     }
     assert_eq!(RESETS.load(Ordering::Relaxed), 1);

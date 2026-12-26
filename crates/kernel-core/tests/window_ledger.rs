@@ -604,3 +604,95 @@ fn promised_transfer_never_migrates_an_inflight_or_quarantined_item() {
     old.transfer_promised(from, &mut next, to, 8).unwrap();
     assert_eq!(old.account(from).unwrap().consumed(), 2);
 }
+
+#[test]
+fn exact_service_handoff_preserves_old_consumption_and_deficit_without_fresh_grants() {
+    let from = key(1);
+    let to = WindowKey {
+        start_ns: from.end_ns,
+        ..key(2)
+    };
+    let mut old = WindowLedger::<1>::new(10, 11);
+    old.register_window(from, WindowSupply::guaranteed(10, 10))
+        .unwrap();
+    old.admit(from, 10).unwrap();
+    old.activate(from, 6).unwrap();
+    old.consume(from, 4).unwrap();
+    let mut next = WindowLedger::<1>::new(6, 12);
+    next.register_window(to, WindowSupply::guaranteed(6, 6))
+        .unwrap();
+    assert_eq!(
+        old.transfer_outstanding(from, &mut next, to, 4, 2),
+        Err(WindowError::InvalidState)
+    );
+    old.complete(from, 4).unwrap();
+    old.revise_supply(from, WindowSupply::guaranteed(8, 10))
+        .unwrap();
+    let before = old.account(from);
+    for (target, supply, cap, error) in [
+        (
+            WindowKey {
+                clock_generation: NonZeroU64::new(2),
+                ..to
+            },
+            WindowSupply::guaranteed(6, 6),
+            6,
+            WindowError::ScopeMismatch,
+        ),
+        (
+            to,
+            WindowSupply::guaranteed(5, 10),
+            6,
+            WindowError::LowerBound,
+        ),
+        (
+            to,
+            WindowSupply::unknown(6, 10),
+            6,
+            WindowError::UnknownQuality,
+        ),
+        (to, WindowSupply::guaranteed(6, 6), 5, WindowError::Capacity),
+    ] {
+        let mut invalid = WindowLedger::<1>::new(cap, 12);
+        invalid.register_window(target, supply).unwrap();
+        assert_eq!(
+            old.transfer_outstanding(from, &mut invalid, target, 4, 2),
+            Err(error)
+        );
+        assert_eq!(old.account(from), before);
+        assert!(invalid.account(target).unwrap().is_fresh());
+    }
+    assert_eq!(
+        old.transfer_outstanding(from, &mut next, to, 5, 1),
+        Err(WindowError::InvalidState)
+    );
+    assert_eq!(old.transfer_outstanding(from, &mut next, to, 4, 2), Ok(()));
+    let retired = old.account(from).unwrap();
+    assert_eq!(
+        (
+            retired.consumed(),
+            retired.deficit(),
+            retired.unconsumed(),
+            retired.active()
+        ),
+        (4, 2, 0, 0)
+    );
+    let moved = next.account(to).unwrap();
+    assert_eq!(
+        (
+            moved.unconsumed(),
+            moved.promised(),
+            moved.active(),
+            moved.active_unconsumed(),
+            moved.admitted_new()
+        ),
+        (6, 4, 2, 2, 0)
+    );
+    assert_eq!(next.admit(to, 1), Err(WindowError::LowerBound));
+    next.consume(to, 2).unwrap();
+    next.complete(to, 2).unwrap();
+    assert_eq!(
+        next.consume(to, 2),
+        Err(WindowError::InsufficientUnconsumed)
+    );
+}

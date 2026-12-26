@@ -5,6 +5,7 @@ use cyxia_kernel_core::control_plane::{
     cost_observation_v040::{CpuActivitySampler, CpuCounters, MeasurementStatus, Quality},
     energy_policy_v040::OptionalProgress,
 };
+use cyxia_kernel_core::v0302::time_quality_v040::{ClockReader, clock_v3_domain};
 
 /// Word zero is 0 for an interrupted/unseen write, 1 for a gap or baseline,
 /// and 2 for a reconciled interval. The final four words identify CNTVCT
@@ -17,6 +18,7 @@ pub(super) const METADATA_BYTES: usize = core::mem::size_of_val(&REPORT);
 
 #[derive(Default)]
 pub(super) struct Feedback {
+    clock: Option<ClockReader>,
     meter: CpuActivitySampler,
     policy: OptionalProgress,
     attempts: u64,
@@ -24,14 +26,42 @@ pub(super) struct Feedback {
 }
 
 impl Feedback {
+    /// The latest timer read is distinct from the PMU bracket's inclusive
+    /// accounting ceiling. Both came from this same counter and frequency.
+    /// At most the rounding quantum can extend past the subsequent read.
+    fn accept_counter(&mut self, now_ns: u64, counters: CpuCounters) -> Option<CpuCounters> {
+        let read = clock_v3_domain(counters.frequency_hz)?
+            .read_ns(now_ns)
+            .in_signed_boot(counters.boot_epoch, counters.virtual_counter)?;
+        if counters.wall_ns.saturating_sub(now_ns)
+            > 1_000_000_000u64.div_ceil(counters.frequency_hz)
+        {
+            return None;
+        }
+        let old = self
+            .clock
+            .as_ref()
+            .map(|reader| reader.domain().generation());
+        ClockReader::observe_signed(&mut self.clock, read).ok()?;
+        if old.is_some_and(|epoch| epoch != read.generation()) {
+            self.meter = CpuActivitySampler::default();
+            self.policy = OptionalProgress::default();
+            self.attempts = 0;
+            self.missing = 0;
+        }
+        Some(counters)
+    }
+
     pub(super) fn update(
         &mut self,
         window: u64,
+        now_ns: u64,
         counters: Option<CpuCounters>,
         foreground: bool,
         recovery: bool,
     ) -> bool {
-        let active = self.meter.observe(counters);
+        let qualified = counters.and_then(|point| self.accept_counter(now_ns, point));
+        let active = self.meter.observe(qualified);
         let limited = self
             .policy
             .limit_reentry(window, active.as_ref(), foreground, recovery);

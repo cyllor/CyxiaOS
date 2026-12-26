@@ -219,3 +219,43 @@ fn verified_exit_releases_local_group_slot_but_not_window_token() {
         req(11, A)
     );
 }
+
+#[test]
+fn only_an_occupied_exact_creation_authorizes_entry() {
+    let mut o = owner();
+    o.register_group(A, || Ok(())).unwrap();
+    let r = req(1, A);
+    let child = task(1);
+    o.submit(r, 1, |_| Ok(())).unwrap();
+    assert_eq!(o.verify_live_creation(1, &r, child), Err(Error::Stale));
+    let t = o.start_one(2, 0, |_| Ok(())).unwrap().unwrap();
+    assert_eq!(o.verify_live_creation(1, &r, child), Err(Error::Stale));
+    o.complete_started(
+        t,
+        Completion {
+            outcome: Outcome::Created(child),
+            completed_ns: 3,
+        },
+        3,
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(o.verify_live_creation(1, &r, child), Ok(()));
+    for wrong in [
+        Request { caller: B, ..r },
+        Request { group: B, ..r },
+        Request { request_id: 2, ..r },
+        Request { package: B, ..r },
+        Request {
+            digest: [0; 32],
+            ..r
+        },
+    ] {
+        assert_eq!(o.verify_live_creation(1, &wrong, child), Err(Error::Stale));
+    }
+    assert_eq!(o.verify_live_creation(2, &r, child), Err(Error::Stale));
+    assert_eq!(o.verify_live_creation(1, &r, task(2)), Err(Error::Stale));
+    o.exited(child, 4, || Ok(())).unwrap();
+    assert_eq!(o.query(r.caller, 1), Ok(State::Created(child)));
+    assert_eq!(o.verify_live_creation(1, &r, child), Err(Error::Stale));
+}

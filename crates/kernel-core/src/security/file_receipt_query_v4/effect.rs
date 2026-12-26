@@ -11,7 +11,6 @@ use crate::{
     control_plane::Identity,
     security::{file_structure_v1::BLOCK, offline_config_v1::Principal},
 };
-use sha2::{Digest, Sha256};
 
 const DOMAIN: &[u8] = b"CYX/FILE-EXTERNAL-BOUND/v1";
 const PREFIX: usize = DOMAIN.len() + RECEIPT_KEY_BYTES + 9 * 8 + 32;
@@ -105,11 +104,10 @@ impl MountedReceiptQuery<'_> {
         operation_digest: [u8; 32],
         binding: EffectBinding,
     ) -> Result<BoundEffect, Error> {
-        self.check_caller(caller)?;
+        let (_, receipt) = self.for_principal(caller, key)?;
         if binding.principal.id != caller.principal_id {
             return Err(Error::Unauthorized);
         }
-        let receipt = self.for_principal(caller, key)?;
         if self.boot_epoch == key.issued_boot_epoch
             && self.principal_generations[key.group_id as usize] != binding.principal.generation
         {
@@ -118,21 +116,9 @@ impl MountedReceiptQuery<'_> {
         if receipt.status != 3 || receipt.result != 0 {
             return Err(Error::Unknown);
         }
-        let mut sha = Sha256::new();
-        sha.update(binding.prefix(key)?);
-        sha.update(&[0; BLOCK - PREFIX][..]);
-        let digest: [u8; 32] = sha.finalize().into();
-        if receipt.completed_prefix as usize != BLOCK
-            || receipt.write_seq == 0
-            || receipt.commit_lsn == 0
-            || receipt.log_epoch == 0
-            || receipt.txid == 0
-            || operation_digest == [0; 32]
-            || receipt.operation_digest != operation_digest
-            || receipt.output_digest != digest
-        {
-            return Err(Error::Conflict);
-        }
+        let mut page = [0; BLOCK];
+        binding.freeze_page(key, &mut page)?;
+        super::verify_binding_page(&receipt, operation_digest, &page)?;
         Ok(BoundEffect {
             binding,
             receipt,

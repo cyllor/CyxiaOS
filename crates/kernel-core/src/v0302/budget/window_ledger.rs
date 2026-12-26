@@ -10,8 +10,9 @@
 //! `rotate_window_ledger` in `crates/prototype`) invokes [`WindowLedger::admit`]
 //! for ordinary thread admission and mirrors the same ordinary thread's
 //! dispatch, consumption, retirement, cancellation and removal lifecycle.
-//! Empty rotation and explicit transfer of inactive thread promises require
-//! a caller-registered successor. Neither migrates active or quarantined work.
+//! Empty rotation and explicit transfer require a registered successor.
+//! The shared adapter can also carry original prepaid completion turns
+//! after exact business stop and settlement. Custody stays with its owner.
 //! No signed caller attaches such a window. No formal gate is
 //! promoted: the design remains Proposed and its runtime evidence NOT_RUN. No
 //! real supply or real service measurement is fabricated here; all concrete
@@ -53,9 +54,9 @@
 //! separate ledger for each scope); an obligation/responsibility registry
 //! that proves the "same responsibility key counted once" rule globally;
 //! quarantine of the unconsumed active remainder; a scheduler-driven automatic
-//! rollover (the adapter's explicit transfer covers only P, while active
-//! [`WindowLedger::carry_debt`] still requires both windows to be
-//! registered in one multi-window ledger); durable state and concurrency.
+//! rollover (the separate [`WindowLedger::carry_debt`] operation still
+//! requires both windows in one multi-window ledger); durable state and
+//! concurrency.
 //! This model cannot prove that a caller checks every actual domain and
 //! ancestor atomically at the real admission gate.
 
@@ -393,16 +394,35 @@ impl WindowLedger<1> {
         to: WindowKey,
         amount: u64,
     ) -> Result<(), WindowError> {
+        self.transfer_outstanding(from, next, to, amount, 0)
+    }
+
+    /// Move exactly P and the specified wholly unconsumed A to one adjacent
+    /// window. The caller owns all the original receipts and must establish
+    /// stop, settlement and service interval identity before calling. Here
+    /// we check the complete old partition, clock generation, scope, fresh
+    /// supply and capacity. Already consumed service, deficits and prior
+    /// admission history never move. No new admission or refund is issued.
+    pub fn transfer_outstanding(
+        &mut self,
+        from: WindowKey,
+        next: &mut Self,
+        to: WindowKey,
+        promised: u64,
+        active: u64,
+    ) -> Result<(), WindowError> {
         from.validate()?;
         to.validate()?;
         if !to.follows(from) {
             return Err(WindowError::ScopeMismatch);
         }
+        let amount = promised.checked_add(active).ok_or(WindowError::Overflow)?;
         let mut old = self.account(from).ok_or(WindowError::UnknownWindow)?;
         old.check()?;
-        if old.promised != amount
+        if old.promised != promised
             || old.unconsumed != amount
-            || old.active != 0
+            || old.active != active
+            || old.active_unconsumed != active
             || old.custody != 0
             || !next
                 .account(to)
@@ -412,9 +432,16 @@ impl WindowLedger<1> {
             return Err(WindowError::InvalidState);
         }
         old.note_shortfall()?;
-        let (_, moved) = next.with_promise(to, amount)?;
+        let (_, mut moved) = next.with_promise(to, amount)?;
+        moved.promised = promised;
+        moved.active = active;
+        moved.active_unconsumed = active;
+        moved.check()?;
+        old.active = 0;
+        old.active_unconsumed = 0;
         old.promised = 0;
         old.unconsumed = 0;
+        old.check()?;
         // Exclusive access to both ledgers. All fallible checks are done.
         self.windows[0] = Some(old);
         next.windows[0] = Some(moved);

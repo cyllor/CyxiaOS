@@ -1,7 +1,7 @@
 """Execute signed CPU0, ordinary and parallel worker deadline conversions.
 
 Read the actual conversion and Request assignment from each path. A host
-counter supplies frequencies only. No timer precision is inferred.
+facade supplies the timer rate and current comparator. No timer precision is inferred.
 """
 import os
 from pathlib import Path
@@ -44,20 +44,40 @@ fn path_{len(rows)}() {{
     helper = function(business, "fn turn_deadline(") if "fn turn_deadline(" in business else ""
     return """
 #![allow(dead_code,unused_variables)]
+use core::sync::atomic::{AtomicU64, Ordering};
+static ARMED_TICKS: [AtomicU64; 2] = [const { AtomicU64::new(u64::MAX) }; 2];
+static NEXT_TIMER: AtomicU64 = AtomicU64::new(u64::MAX);
 mod timer {
     std::thread_local! { pub static HZ: std::cell::Cell<u64> = const { std::cell::Cell::new(62_500_000) }; }
+    std::thread_local! { pub static DEADLINE: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) }; }
     pub fn frequency()->u64 { HZ.get() }
+    pub fn active_deadline()->Option<u64> { DEADLINE.get() }
+    pub unsafe fn arm(at:u64) { DEADLINE.set(Some(at)); }
 }
 #[derive(Debug,PartialEq,Eq)] enum Error { Clock, Overflow, Format }
 #[derive(Default)] struct Receipt { deadline_ns:u64 }
 const BUSINESS_FAULT:u64=0;
 fn fatal(_:u64)->! { panic!() }
-""" + helper + "\n".join(rows) + function(kernel, "fn ticks_from_ns(") + """
+""" + helper + "\n".join(rows) + function(kernel, "fn ticks_from_ns(") + function(kernel, "fn refresh_deadline(") + """
+#[test]
+fn never_unmask_a_disabled_comparator_or_extend_an_earlier_parent() {
+    ARMED_TICKS[0].store(121, Ordering::Release);
+    ARMED_TICKS[1].store(103, Ordering::Release);
+    for (current, expected) in [(None, None), (Some(102), Some(102)), (Some(120), Some(103))] {
+        timer::DEADLINE.set(current);
+        refresh_deadline();
+        assert_eq!(timer::active_deadline(), expected);
+        assert_eq!(NEXT_TIMER.load(Ordering::Acquire), 103);
+    }
+}
 #[test]
 fn wake_rounds_up_and_rejects_unknown_rate() {
     assert_eq!(ticks_from_ns(1633), Ok(103));
     timer::HZ.set(0);
     assert!(ticks_from_ns(1633).is_err());
+    timer::HZ.set(1_000_000_000);
+    assert_eq!(ticks_from_ns(u64::MAX - 1), Ok(u64::MAX - 1));
+    assert_eq!(ticks_from_ns(u64::MAX), Err(Error::Overflow));
 }
 """ + ("""
 #[test]

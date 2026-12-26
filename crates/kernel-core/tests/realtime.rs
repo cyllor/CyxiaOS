@@ -840,3 +840,84 @@ fn bounded_graph_checks_all_64_bits_and_rejects_oversized_input() {
         Err(Error::Invalid)
     );
 }
+
+#[test]
+fn a_fragmented_fixed_job_must_still_have_one_lease_per_waiting_node() {
+    let (top, [a, b, c]) = topology();
+    for preempted in [false, true] {
+        for enough in [false, true] {
+            let mut p = plan([node(1, a, 0), node(2, b, 0), node(3, c, 3)]);
+            p.max_leases = if enough { 4 } else { 3 };
+            let mut task = start(p, &top);
+            let first = task.issue(a, at(100), 10).unwrap();
+            let remote = task.issue(b, at(100), 10).unwrap();
+            let run = task.enter(remote, b, at(100), &top).unwrap();
+            // Return the older serial after its peer started. The owner must
+            // use total issuances, not the serial of this one reply.
+            if preempted {
+                let local = task.enter(first, a, at(100), &top).unwrap();
+                task.settle(local, interval(a, 100, 102, 2), Exit::Preempted, |_| Ok(()))
+                    .unwrap();
+            } else {
+                task.cancel(first, |t| t == first).unwrap();
+            }
+            let spent = if preempted { 2 } else { 0 };
+            assert_eq!(task.budget().consumed_ns, spent);
+            assert_eq!(task.budget().held_ns, 10);
+            assert_eq!(
+                task.pending(),
+                Pending {
+                    tickets: 0,
+                    running: 2
+                }
+            );
+            assert_eq!(task.cancel(first, |_| true), Err(Error::Stale));
+            if !enough {
+                assert_eq!(task.state(), State::Stopping);
+                assert_eq!(task.issue(a, at(103), 8), Err(Error::Closed));
+                assert_eq!(task.budget().held_ns, 10);
+                task.settle(
+                    run,
+                    interval(b, 100, 104, 4),
+                    Exit::Published(2),
+                    |_| Ok(()),
+                )
+                .unwrap();
+                assert_eq!(task.state(), State::Failed);
+                assert_eq!(task.budget().held_ns, 0);
+                assert_eq!(task.actual_ns(), u128::from(spent + 4));
+                assert_eq!(task.output(first.job(), 1), None);
+                assert!(task.release(at(200)).is_err());
+                continue;
+            }
+            assert_eq!(task.state(), State::Active);
+            let retry = task.issue(a, at(103), 10).unwrap();
+            assert_eq!(retry.job(), first.job());
+            assert_eq!(retry.reserved_ns(), 10 - spent);
+            let local = task.enter(retry, a, at(103), &top).unwrap();
+            task.settle(
+                run,
+                interval(b, 100, 104, 4),
+                Exit::Published(2),
+                |_| Ok(()),
+            )
+            .unwrap();
+            task.settle(local, interval(a, 103, 106, 3), Exit::Published(1), |_| {
+                Ok(())
+            })
+            .unwrap();
+            let join = task.issue(c, at(106), 10).unwrap();
+            assert_eq!(join.serial(), 4);
+            let sum = task.input(join, 0).unwrap() + task.input(join, 1).unwrap();
+            let last = task.enter(join, c, at(106), &top).unwrap();
+            task.settle(last, interval(c, 106, 108, 2), Exit::Published(sum), |_| {
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(task.output(first.job(), 2), Some(3));
+            assert_eq!(task.state(), State::Complete(Verdict::OnTime));
+            assert_eq!(task.budget().held_ns, 0);
+            assert_eq!(task.actual_ns(), u128::from(spent + 9));
+        }
+    }
+}

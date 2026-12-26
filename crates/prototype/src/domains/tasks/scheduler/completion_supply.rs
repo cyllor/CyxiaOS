@@ -65,6 +65,21 @@ impl Scheduler {
         stop: ExecutionStop,
         interval: Option<(u64, u64)>,
     ) -> Result<(), Error> {
+        self.check_stopped_receipt(dispatch, reservation, stop, interval, None)
+    }
+
+    /// A local owner also has the measured business cost before it spends
+    /// its sole service turn. Reject an unknown entered cost here so a
+    /// later exact receipt can still settle both original reservations.
+    /// A cancellation or separate recovery turn checks only the stop here.
+    pub fn check_stopped_receipt(
+        &mut self,
+        dispatch: Dispatch,
+        reservation: CompletionReservation,
+        stop: ExecutionStop,
+        interval: Option<(u64, u64)>,
+        actual_ns: Option<u64>,
+    ) -> Result<(), Error> {
         let (cpu, debt) = self.completion_debt(reservation)?;
         let slot = self.active_slot(&dispatch)?;
         if usize::from(dispatch.cpu) != cpu
@@ -79,9 +94,11 @@ impl Scheduler {
         if active.stop.ok_or(Error::NotReady)? != stop {
             return Err(Error::Conflict);
         }
-        if let Some((stopped_ns, observed_ns)) = interval
-            && (stopped_ns < dispatch.started_ns || observed_ns < stopped_ns)
-        {
+        let invalid_time = interval.is_some_and(|(stopped_ns, observed_ns)| {
+            stopped_ns < dispatch.started_ns || observed_ns < stopped_ns
+        });
+        let unknown_cost = stop == ExecutionStop::Returned && actual_ns == Some(0);
+        if invalid_time || unknown_cost {
             // Preserve the RT clock fence from settle_dispatch without first
             // consuming the only service turn on an invalid receipt.
             if let Some(rt) = self.threads[slot]
@@ -90,7 +107,11 @@ impl Scheduler {
             {
                 rt.close(RealtimeFailure::Clock);
             }
-            return Err(Error::Range);
+            return Err(if invalid_time {
+                Error::Range
+            } else {
+                Error::NotReady
+            });
         }
         Ok(())
     }

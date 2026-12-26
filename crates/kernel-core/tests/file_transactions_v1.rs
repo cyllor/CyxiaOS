@@ -722,6 +722,7 @@ fn signed_page_power_cuts<T: Copy>(
         cyxia_kernel_core::security::offline_config_v1::Principal,
         &mut [u8; BLOCK],
     ) -> T,
+    live: impl Fn(&mut PowerDisk, SuperblockV1, &Owner<'_>, Object, ReceiptKey, [u8; 32]),
     check: impl Fn(
         T,
         &cyxia_kernel_core::security::file_receipt_query_v4::MountedReceiptQuery<'_>,
@@ -729,33 +730,52 @@ fn signed_page_power_cuts<T: Copy>(
         ReceiptKey,
         [u8; 32],
         Option<&[u8; BLOCK]>,
+        &mut RedoWriter<'_, PowerDisk>,
+        &Owner<'_>,
+        Object,
     ),
 ) {
     use cyxia_kernel_core::security::{
-        file_receipt_query_v4::MountedReceiptQuery, file_receipt_store_v0199::RECEIPT_STORE_BYTES,
+        file_fsync_v1::{AuthorizedFsyncJob, DirtyFile, DirtyPage, commit_authorized_dirty},
+        file_receipt_query_v4::MountedReceiptQuery,
+        file_receipt_store_v0199::RECEIPT_STORE_BYTES,
     };
     let config = check_policy(CONFIG);
     let (mut initial, sb, mounted) = initialize(&config);
-    let owner = owner(&config, &mounted);
-    let (_, file, key) = stage_file(&mut initial, sb, &owner);
+    let old = owner(&config, &mounted);
+    let (_, file, key) = stage_file(&mut initial, sb, &old);
     let mut page = [0xa5; BLOCK];
     let retained = freeze(key, config.principals()[0], &mut page);
-    let mut frozen = (BLOCK as u64).to_le_bytes().to_vec();
+    let dirty = DirtyFile {
+        original_size: 0,
+        size: BLOCK as u64,
+        pages: &[DirtyPage {
+            logical: 0,
+            contents: &page,
+        }],
+    };
+    let mut frozen = b"CYX/FILE-FSYNC-DIRTY/v1".to_vec();
+    frozen.extend_from_slice(&0u64.to_le_bytes());
+    frozen.extend_from_slice(&(BLOCK as u64).to_le_bytes());
+    frozen.extend_from_slice(&0u32.to_le_bytes());
     frozen.extend_from_slice(&page);
+    assert_eq!(
+        dirty.digest().unwrap(),
+        <[u8; 32]>::from(Sha256::digest(&frozen))
+    );
     let request = frame(5, key.request_id().unwrap(), &1u64.to_le_bytes());
-    let (admission, ledger) = admit(&owner, key, file, 1 << 13, &request, &frozen);
+    let (admission, ledger) = admit(&old, key, file, 1 << 13, &request, &frozen);
     let digest = admission.request().operation_digest;
-    let job = FsyncJob {
+    let job = AuthorizedFsyncJob {
         config: &config,
         mounted: &mounted,
-        admission: &admission,
-        ledger: &ledger,
+        authorization: FsyncAuthorization::from_execution(&admission, &ledger).unwrap(),
         inode_id: file.inode,
         cap_selector: CAP,
         frame: &request,
         key,
-        grown_size: Some(BLOCK),
-        pages: &[&page],
+        grown_size: None,
+        pages: &[],
     };
     // Retain no writer or pending writes across any of the four flushes.
     for flushes in 0..=4 {
@@ -766,8 +786,15 @@ fn signed_page_power_cuts<T: Copy>(
             let mut writer = RedoWriter::open(&mut disk, &mut journal, sb).unwrap();
             let mut work = Box::new(FsyncWorkspace::new());
             for (needed, state) in [(2, 2), (4, 3)] {
-                let step =
-                    commit_segment_with_floor(&mut writer, &job, &mut work, ROOT, |_| Ok(()));
+                let step = commit_authorized_dirty(
+                    &mut writer,
+                    &job,
+                    &mut work,
+                    0,
+                    dirty,
+                    |_| Ok(false),
+                    |_| Ok(()),
+                );
                 if flushes < needed {
                     assert!(matches!(step, Err(Error::Unknown)));
                     break;
@@ -776,6 +803,11 @@ fn signed_page_power_cuts<T: Copy>(
                     matches!(step, Ok(FsyncProgress::Committed { receipt, .. }) if receipt.status == state)
                 );
             }
+        }
+        if flushes == 4 {
+            let mut running = disk.clone();
+            running.flushes_left = None;
+            live(&mut running, sb, &old, file, key, digest);
         }
         disk.cut();
         let checkpoint = recover_checkpoint(&mut disk, &mut journal, |io, sb| {
@@ -838,7 +870,17 @@ fn signed_page_power_cuts<T: Copy>(
         } else {
             None
         };
-        check(retained, &view, caller, key, digest, data);
+        check(
+            retained,
+            &view,
+            caller,
+            key,
+            digest,
+            data,
+            &mut writer,
+            &owner(&config, &after),
+            file,
+        );
         assert_eq!(writer.evidence(), before);
     }
 }
@@ -868,12 +910,32 @@ fn external_effect_binding_requires_both_file_commits_across_power_cuts() {
             binding.freeze_page(key, page).unwrap();
             binding
         },
-        |binding, view, caller, key, digest, committed| {
-            let result = view.bound_effect(caller, key, digest, binding);
+        |_, _, _, _, _, _| {},
+        |binding, view, caller, key, digest, committed, writer, current, object| {
+            use cyxia_kernel_core::security::file_service_v4::transactions::BindingAccess;
+            let access = BindingAccess {
+                caller,
+                object,
+                live_view_epoch: 0,
+            };
+            let mut work = Box::new(Workspace::new());
+            let result = current.bound_effect(writer, &mut work, access, key, digest, binding);
+            assert_eq!(result, view.bound_effect(caller, key, digest, binding));
             if committed.is_none() {
                 assert_eq!(result, Err(Error::Unknown));
             } else {
                 let proof = result.unwrap();
+                let stale = BindingAccess {
+                    object: Object {
+                        acl_generation: object.acl_generation + 1,
+                        ..object
+                    },
+                    ..access
+                };
+                assert_eq!(
+                    current.bound_effect(writer, &mut work, stale, key, digest, binding),
+                    Err(Error::Unauthorized)
+                );
                 assert_eq!(proof.binding(), binding);
                 assert_eq!(proof.file_receipt().issued_boot_epoch, 1);
                 assert_eq!(
@@ -911,6 +973,186 @@ fn external_effect_binding_requires_both_file_commits_across_power_cuts() {
     );
 }
 
+fn exercise_live_file_checkpoint(
+    disk: &mut PowerDisk,
+    sb: SuperblockV1,
+    old: &Owner<'_>,
+    object: Object,
+    key: ReceiptKey,
+    digest: [u8; 32],
+    coordinator: &mut cyxia_kernel_core::security::checkpoint_plan_v040::CheckpointCoordinator,
+) {
+    use cyxia_kernel_core::{
+        control_plane::{
+            cost_observation_v040::ScopeId,
+            energy_policy_v040::{
+                ConfigOwnerRef, GroupPower, ModeAuthority, ModeCapability, ModeRequest, ModeState,
+                PolicyMode,
+            },
+        },
+        security::{
+            checkpoint_plan_v040::{
+                DispatchCloseProof, OwnerStopProof, PowerCheckpointRequest, PowerPath,
+                SuspendPlatformProof,
+            },
+            device_query_v040::DeviceIoModel,
+            file_receipt_query_v4::CheckpointFileRef,
+            file_service_v4::transactions::BindingAccess,
+        },
+    };
+    let mut journal = Box::new(RecoveryWorkspace::new());
+    let mut work = Box::new(Workspace::new());
+    let mut writer = RedoWriter::open(disk, &mut journal, sb).unwrap();
+    let now = mount(&mut writer.committed_view(), sb, old.config);
+    let current = owner(old.config, &now);
+    let file = CheckpointFileRef {
+        key,
+        operation_digest: digest,
+        workspace_root: 88,
+        cut_epoch: 7,
+    };
+    let caller = ReceiptQueryCaller {
+        principal_id: old.config.principals()[0].id,
+        boot_epoch: 1,
+        service_generation: 1,
+    };
+    let access = BindingAccess {
+        caller,
+        object,
+        live_view_epoch: 0,
+    };
+    let before = writer.evidence();
+    assert_eq!(
+        old.publish_checkpoint(&mut writer, &mut work, access, file, 21, coordinator),
+        Err(Error::Stale)
+    );
+    let wrong = CheckpointFileRef {
+        workspace_root: 89,
+        ..file
+    };
+    assert_eq!(
+        current.publish_checkpoint(&mut writer, &mut work, access, wrong, 21, coordinator),
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        (coordinator.pending_count(), coordinator.root_generation()),
+        (1, 5)
+    );
+    let mut published = current
+        .publish_checkpoint(&mut writer, &mut work, access, file, 21, coordinator)
+        .unwrap();
+    assert_eq!(
+        published.manifest().durable_receipt(),
+        before.unwrap().last_commit_lsn
+    );
+    assert_eq!(
+        (coordinator.pending_count(), coordinator.root_generation()),
+        (0, 6)
+    );
+    let stops = [1, 2].map(|owner| OwnerStopProof {
+        owner,
+        generation: 3,
+        evidence_ref: 700 + owner,
+    });
+    let manifest = *published.manifest();
+    let power = PowerCheckpointRequest {
+        path: PowerPath::Suspend,
+        platform: SuspendPlatformProof {
+            profile_id: 3,
+            hardware_generation: 5,
+            evidence_ref: 500,
+        },
+        dispatch: DispatchCloseProof {
+            hardware_generation: 5,
+            evidence_ref: 600,
+        },
+        stops: &stops,
+        obligations: manifest.obligations(),
+    };
+    let authority = ModeAuthority {
+        scope: ScopeId::new(9),
+        owner: ConfigOwnerRef::new(1, 3),
+        policy_version: 1,
+        config_generation: 4,
+        capability: ModeCapability::Supported,
+    };
+    let mut state = ModeState::new();
+    state
+        .submit(
+            ModeRequest {
+                scope: authority.scope,
+                owner: authority.owner,
+                policy_version: 1,
+                config_generation: 4,
+                expires_at_ns: 120,
+                mode: PolicyMode::Normal,
+                request_key: 41,
+            },
+            &authority,
+            1,
+        )
+        .unwrap();
+    state.owner_commit(&authority, 2).unwrap();
+    state
+        .owner_readback(&authority, PolicyMode::Normal, None)
+        .unwrap();
+    let mut devices = DeviceIoModel::new();
+    let mut group = GroupPower::new(state, &mut devices);
+    {
+        let mut reserve = |group: &mut GroupPower<'_>, at| {
+            published.reserve_power(
+                &current,
+                &mut writer,
+                &mut work,
+                coordinator,
+                &power,
+                group,
+                at,
+            )
+        };
+        assert_eq!(reserve(&mut group, 5), Err(Error::Conflict));
+        group.admit_obligation(81).unwrap();
+        assert_eq!(reserve(&mut group, 100), Err(Error::Stale));
+        assert!(!group.suspended());
+        let plan = reserve(&mut group, 6).unwrap();
+        assert_eq!(plan.checkpoint_generation(), 6);
+        assert!(!plan.confirms_physical_stop());
+        assert!(group.suspended());
+        assert_eq!(reserve(&mut group, 7), Err(Error::Busy));
+        group.set_suspended(false).unwrap();
+        assert_eq!(reserve(&mut group, 8), Err(Error::Busy));
+        assert!(!group.suspended());
+    }
+    assert_eq!(writer.evidence(), before);
+    issue(&mut writer, &current, &mut work, 3);
+    assert_eq!(
+        published.reserve_power(
+            &current,
+            &mut writer,
+            &mut work,
+            coordinator,
+            &power,
+            &mut group,
+            9
+        ),
+        Err(Error::Stale)
+    );
+    let busy = mount(&mut writer.committed_view(), sb, old.config);
+    assert_eq!(
+        published.reserve_power(
+            &owner(old.config, &busy),
+            &mut writer,
+            &mut work,
+            coordinator,
+            &power,
+            &mut group,
+            10
+        ),
+        Err(Error::Busy)
+    );
+    assert!(!group.suspended());
+}
+
 #[test]
 fn cold_checkpoint_file_preserves_edges_and_unknown_across_power_cuts() {
     use cyxia_kernel_core::security::{
@@ -923,6 +1165,7 @@ fn cold_checkpoint_file_preserves_edges_and_unknown_across_power_cuts() {
             RestoreAuthorization, RestorePlan, RestoreTarget,
         },
         file_receipt_query_v4::CheckpointFileRef,
+        file_service_v4::transactions::BindingAccess,
     };
     let target = RestoreTarget {
         profile_id: 3,
@@ -941,56 +1184,70 @@ fn cold_checkpoint_file_preserves_edges_and_unknown_across_power_cuts() {
         target,
         authorization_epoch: 10,
     };
-    signed_page_power_cuts(
-        |key, _, page| {
-            let participants = [1, 2].map(|owner| CutParticipant {
-                owner,
-                generation: 3,
-                required_admitted: 2,
-            });
-            let mut collector = CutCollector::new(7, &participants).unwrap();
-            for p in participants {
-                collector
-                    .collect(OwnerCut {
-                        owner: p.owner,
-                        generation: p.generation,
-                        admitted: 2,
-                        completed: 2,
-                        delivered: 2,
-                        acknowledged: 2,
-                    })
-                    .unwrap();
-            }
-            for (seq, consumed, key) in [(1, 1, 61), (2, 1, 62)] {
-                collector
-                    .add_edge(CutEdge {
-                        source_owner: 1,
-                        target_owner: 2,
-                        source_seq: seq,
-                        target_consumed_seq: consumed,
-                        notify_key: key,
-                    })
-                    .unwrap();
-            }
+    let make_cut = || {
+        let participants = [1, 2].map(|owner| CutParticipant {
+            owner,
+            generation: 3,
+            required_admitted: 2,
+        });
+        let mut collector = CutCollector::new(7, &participants).unwrap();
+        for p in participants {
             collector
-                .add_obligation(CutObligation {
-                    owner: 1,
-                    key: 81,
-                    durable_ref: 91,
+                .collect(OwnerCut {
+                    owner: p.owner,
+                    generation: p.generation,
+                    admitted: 2,
+                    completed: 2,
+                    delivered: 2,
+                    acknowledged: 2,
                 })
                 .unwrap();
-            let CutDecision::Committed(cut) = collector.try_commit() else {
-                panic!()
-            };
+        }
+        for (seq, consumed, key) in [(1, 1, 61), (2, 1, 62)] {
+            collector
+                .add_edge(CutEdge {
+                    source_owner: 1,
+                    target_owner: 2,
+                    source_seq: seq,
+                    target_consumed_seq: consumed,
+                    notify_key: key,
+                })
+                .unwrap();
+        }
+        collector
+            .add_obligation(CutObligation {
+                owner: 1,
+                key: 81,
+                durable_ref: 91,
+            })
+            .unwrap();
+        let CutDecision::Committed(cut) = collector.try_commit() else {
+            panic!()
+        };
+        cut
+    };
+    signed_page_power_cuts(
+        |key, _, page| {
             let mut old = CheckpointCoordinator::new(5).unwrap();
-            old.prepare(Some(&cut), &request)
+            old.prepare(Some(&make_cut()), &request)
                 .unwrap()
                 .freeze_file_page(key, 88, page)
                 .unwrap();
             // The old owner, collector, manifest and intent are all dropped here.
         },
-        |(), view, caller, key, digest, committed| {
+        |disk, sb, old, object, key, digest| {
+            let mut coordinator = CheckpointCoordinator::new(5).unwrap();
+            coordinator.prepare(Some(&make_cut()), &request).unwrap();
+            exercise_live_file_checkpoint(disk, sb, old, object, key, digest, &mut coordinator);
+        },
+        |(), view, caller, key, digest, committed, writer, current, object| {
             let mut restarted = CheckpointCoordinator::new(5).unwrap();
+            let mut work = Box::new(Workspace::new());
+            let access = BindingAccess {
+                caller,
+                object,
+                live_view_epoch: 0,
+            };
             let file = CheckpointFileRef {
                 key,
                 operation_digest: digest,
@@ -998,6 +1255,17 @@ fn cold_checkpoint_file_preserves_edges_and_unknown_across_power_cuts() {
                 cut_epoch: 7,
             };
             let Some(page) = committed else {
+                assert_eq!(
+                    current.recover_checkpoint(
+                        writer,
+                        &mut work,
+                        access,
+                        file,
+                        &request,
+                        &mut restarted
+                    ),
+                    Err(Error::Unknown)
+                );
                 assert_eq!(
                     view.recover_checkpoint_file(
                         caller,
@@ -1032,8 +1300,30 @@ fn cold_checkpoint_file_preserves_edges_and_unknown_across_power_cuts() {
                 (restarted.pending_count(), restarted.checkpoint_count()),
                 (0, 0)
             );
-            let recovered = view
-                .recover_checkpoint_file(caller, file, page, &request, &mut restarted)
+            let stale = BindingAccess {
+                live_view_epoch: 1,
+                ..access
+            };
+            assert_eq!(
+                current.recover_checkpoint(
+                    writer,
+                    &mut work,
+                    stale,
+                    file,
+                    &request,
+                    &mut restarted
+                ),
+                Err(Error::Stale)
+            );
+            let mut reused = CheckpointCoordinator::new(5).unwrap();
+            reused.prepare(Some(&make_cut()), &request).unwrap();
+            assert_eq!(
+                current.publish_checkpoint(writer, &mut work, access, file, 21, &mut reused),
+                Err(Error::Stale)
+            );
+            assert_eq!(reused.pending_count(), 1);
+            let recovered = current
+                .recover_checkpoint(writer, &mut work, access, file, &request, &mut restarted)
                 .unwrap();
             assert_eq!(recovered.generation(), 6);
             assert_eq!(recovered.workspace_root(), 88);

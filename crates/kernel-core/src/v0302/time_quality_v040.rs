@@ -16,9 +16,9 @@
 //! an error interval that crosses a boundary is UNKNOWN, and an uncalibrated
 //! clock is not compared.
 //!
-//! This is a sequential, allocation-free value model. It is not the real F09
-//! timer/UAPI owner: the default path has no caller, no syscall number, no
-//! wire/ABI structure, no persistence and no scheduler or timer state. The
+//! The signed CPU0 activity owner uses the sequential reader to qualify
+//! its existing generic-timer observation. This module has no syscall,
+//! wire/ABI structure, persistence or scheduler/timer state. The
 //! candidate `read_clock_quality_v3` / `clock_v3_domain` adapters only convert
 //! the same generic-timer ticks and frequency that the AArch64 `read_clock_v3`
 //! path already reads into a `TimeRead` carrying `TimeQuality::Unknown` (the
@@ -27,7 +27,7 @@
 //! meter and signed scheduler access observation both use
 //! [`TimeRead::bounds_interval_with`] to decide whether a completed section
 //! can count as a bounded measurement (`Unknown` goes to the existing
-//! unmeasured bucket). No syscall result or default path uses the adapters;
+//! unmeasured bucket). No syscall result uses the adapters;
 //! the unscoped candidate id/generation are placeholders. Signed reads bind
 //! the selected counter and boot session locally, without a calibrated
 //! reset epoch. The model is not wired to
@@ -621,6 +621,36 @@ pub struct ClockReader {
 }
 
 impl ClockReader {
+    /// Accept the signed owner's existing generic-timer observation. Keep
+    /// its watermark even across missing observations. An epoch change is
+    /// the only point at which the counter source or rate may change.
+    /// This checks local continuity and never supplies an error bound.
+    pub fn observe_signed(
+        slot: &mut Option<Self>,
+        observed: TimeRead,
+    ) -> Result<TimeRead, TimeError> {
+        if !matches!(observed.clock_domain, SIGNED_CNTPCT | SIGNED_CNTVCT)
+            || matches!(observed.generation.0, 0 | u64::MAX)
+            || observed.quality != TimeQuality::Unknown
+        {
+            return Err(TimeError::Stale);
+        }
+        let clock = slot.get_or_insert_with(|| {
+            Self::new(ClockDomain::new(
+                observed.clock_domain,
+                observed.generation,
+                observed.frequency,
+                TimeQuality::Unknown,
+            ))
+        });
+        if observed.generation > clock.domain.generation {
+            clock.resume(observed.generation, observed.frequency)?;
+            clock.domain.id = observed.clock_domain;
+        }
+        observed.check_current(&clock.domain)?;
+        clock.accept(observed)
+    }
+
     pub const fn new(domain: ClockDomain) -> Self {
         Self {
             domain,

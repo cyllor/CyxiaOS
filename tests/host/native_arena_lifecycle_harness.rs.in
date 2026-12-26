@@ -79,6 +79,13 @@ mod native {
             validate: Result<(),RuntimeError>, writes: Vec<(Identity,u64,Vec<u8>)>,linux:linux_process::Process }
         impl Group {
             fn runtime_arena(&self) -> bool { true }
+            // Capture actual arena notifications before applying the scheduler
+            // seam. The Group batch is exercised with D01 in the owner suite.
+            fn poll_arena(&mut self) {
+                let mut wakes=Vec::new();
+                self.runtime_arena_wake(|key|wakes.push(key));
+                for key in wakes { self.wake_retained(key); }
+            }
             fn runtime_current_actor(&self) -> Identity { self.runtime_selected_context().record.actor() }
             fn runtime_current_space(&self) -> Space {
                 self.runtime_context_space(self.runtime.current_key.unwrap()).unwrap()
@@ -334,7 +341,7 @@ mod native {
             #[test] fn pending_linux_child_is_woken_without_consuming_request_or_context(){
                 let mut group=group();let selected=group.runtime.current_key;
                 group.runtime.entering=0x8000;retain_linux(&mut group,1,77);
-                group.runtime_arena_wake();
+                group.poll_arena();
                 SCHEDULER.with(|scheduler|{
                     let scheduler=scheduler.borrow();
                     assert_eq!(scheduler.attempts,vec![ObjectKey{id:101,generation:7}]);
@@ -349,13 +356,13 @@ mod native {
             #[test] fn busy_scheduler_keeps_the_original_linux_continuation_for_retry(){
                 let mut group=group();retain_linux(&mut group,1,78);
                 SCHEDULER.with(|scheduler|scheduler.borrow_mut().busy=true);
-                group.runtime_arena_wake();
+                group.poll_arena();
                 SCHEDULER.with(|scheduler|{
                     let mut scheduler=scheduler.borrow_mut();
                     assert_eq!(scheduler.attempts,vec![ObjectKey{id:101,generation:7}]);
                     assert!(scheduler.runnable.is_empty());scheduler.busy=false;
                 });
-                group.runtime_arena_wake();
+                group.poll_arena();
                 SCHEDULER.with(|scheduler|{
                     let scheduler=scheduler.borrow();assert_eq!(scheduler.attempts.len(),2);
                     assert_eq!(scheduler.runnable,vec![ObjectKey{id:101,generation:7}]);
@@ -365,7 +372,7 @@ mod native {
             }
             #[test] fn root_and_child_pending_requests_wake_their_own_exact_objects(){
                 let mut group=group();retain_linux(&mut group,0,90);retain_linux(&mut group,2,91);
-                group.runtime_arena_wake();
+                group.poll_arena();
                 SCHEDULER.with(|scheduler|assert_eq!(scheduler.borrow().runnable,
                     vec![ObjectKey{id:100,generation:7},ObjectKey{id:102,generation:7}]));
                 assert_eq!(group.linux.pending.as_ref().unwrap().0,90);
@@ -374,7 +381,7 @@ mod native {
             #[test] fn stale_process_link_cannot_authorize_a_pending_child_wake(){
                 let mut group=group();retain_linux(&mut group,1,92);
                 group.runtime.contexts[1].record.process.as_mut().unwrap().generation+=1;
-                group.runtime_arena_wake();
+                group.poll_arena();
                 SCHEDULER.with(|scheduler|assert!(scheduler.borrow().attempts.is_empty()));
                 assert!(group.runtime.processes[1].linux.as_ref().unwrap().pending());
             }

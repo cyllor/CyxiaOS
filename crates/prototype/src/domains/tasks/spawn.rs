@@ -252,6 +252,32 @@ impl SpawnAdmission {
             .ok_or(Error::Stale)?
             .request)
     }
+    /// Historical Created receipts remain queryable after exit. Only the
+    /// occupied row for this complete request can delegate a live worker.
+    pub(crate) fn live_child(&self, request: SpawnRequest) -> Result<ObjectKey, Error> {
+        let i = self.receipt(request.caller, request.request_id)?;
+        let row = self.receipts[i].ok_or(Error::Stale)?;
+        if row.request != request {
+            return Err(Error::Conflict);
+        }
+        match row.state {
+            SpawnState::Created(key) if row.occupied => Ok(key),
+            SpawnState::Queued | SpawnState::Unknown => Err(Error::Busy),
+            _ => Err(Error::Stale),
+        }
+    }
+    pub(crate) fn release_child(
+        &mut self,
+        request: SpawnRequest,
+        worker: ObjectKey,
+    ) -> Result<(), Error> {
+        if self.live_child(request)? != worker {
+            return Err(Error::Stale);
+        }
+        let i = self.receipt(request.caller, request.request_id)?;
+        self.receipts[i].as_mut().ok_or(Error::Stale)?.occupied = false;
+        Ok(())
+    }
     pub fn cancel(&mut self, caller: ObjectKey, id: u64) -> Result<SpawnState, Error> {
         let i = self.receipt(caller, id)?;
         let r = self.receipts[i].as_mut().ok_or(Error::Stale)?;

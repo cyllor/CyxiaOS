@@ -25,6 +25,49 @@ const UNKNOWN: u16 = 5;
 const E_TIMEOUT: i32 = -6;
 const FILE_SERVICE_SLOT: usize = (FILE_SERVICE_ROLE - 1) as usize;
 
+/// A protected binding occupies one full page. A whole-file FSYNC or
+/// in-place update commits the page digest. The native dirty-page path for
+/// a newly created file also binds the old EOF, new EOF and logical index.
+/// Never admit an arbitrary partial extension or an unverified prefix.
+pub(super) fn verify_binding_page(
+    receipt: &FileReceiptV4,
+    operation_digest: [u8; 32],
+    page: &[u8; super::file_structure_v1::BLOCK],
+) -> Result<(), Error> {
+    use super::{
+        file_fsync_v1::{DirtyFile, DirtyPage},
+        file_structure_v1::BLOCK,
+    };
+    use sha2::{Digest, Sha256};
+    if receipt.status != 3 || receipt.result != 0 {
+        return Err(Error::Unknown);
+    }
+    if receipt.completed_prefix as usize != BLOCK
+        || receipt.write_seq == 0
+        || receipt.commit_lsn == 0
+        || receipt.log_epoch == 0
+        || receipt.txid == 0
+        || operation_digest == [0; 32]
+        || receipt.operation_digest != operation_digest
+    {
+        return Err(Error::Conflict);
+    }
+    let created = DirtyFile {
+        original_size: 0,
+        size: BLOCK as u64,
+        pages: &[DirtyPage {
+            logical: 0,
+            contents: page,
+        }],
+    };
+    if receipt.output_digest != <[u8; 32]>::from(Sha256::digest(page))
+        && receipt.output_digest != created.digest()?
+    {
+        return Err(Error::Conflict);
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReceiptKey {
     pub fs_uuid: [u8; 16],
@@ -211,6 +254,21 @@ impl<'a> MountedReceiptQuery<'a> {
         reply: &mut [u8],
         expected_operation: Option<[u8; 32]>,
     ) -> Result<usize, Error> {
+        let (_, receipt) = self.resolve_expected(caller, selector, frame, expected_operation)?;
+        reply
+            .get_mut(..REPLY_HEADER)
+            .ok_or(Error::Capacity)?
+            .copy_from_slice(&encode_receipt_reply(caller, receipt));
+        Ok(REPLY_HEADER)
+    }
+
+    pub(super) fn resolve_expected(
+        &self,
+        caller: ReceiptQueryCaller,
+        selector: u64,
+        frame: &[u8],
+        expected_operation: Option<[u8; 32]>,
+    ) -> Result<(usize, FileReceiptV4), Error> {
         self.check_caller(caller)?;
         let request = Request::decode(frame, selector)?;
         if request.op != FILE_QUERY_RESULT {
@@ -220,18 +278,14 @@ impl<'a> MountedReceiptQuery<'a> {
         if key.request_id() != Some(request.request_id) {
             return Err(Error::Invalid);
         }
-        let receipt = self.for_principal(caller, key)?;
+        let (slot, receipt) = self.for_principal(caller, key)?;
         if let Some(operation) = expected_operation {
             let unbound = matches!(receipt.status, 1 | 6) && receipt.operation_digest == [0; 32];
             if operation == [0; 32] || !unbound && receipt.operation_digest != operation {
                 return Err(Error::Conflict);
             }
         }
-        reply
-            .get_mut(..REPLY_HEADER)
-            .ok_or(Error::Capacity)?
-            .copy_from_slice(&encode_receipt_reply(caller, receipt));
-        Ok(REPLY_HEADER)
+        Ok((slot, receipt))
     }
 
     fn check_caller(&self, caller: ReceiptQueryCaller) -> Result<(), Error> {
@@ -246,22 +300,23 @@ impl<'a> MountedReceiptQuery<'a> {
         Ok(())
     }
 
-    fn for_principal(
+    pub(super) fn for_principal(
         &self,
         caller: ReceiptQueryCaller,
         key: ReceiptKey,
-    ) -> Result<FileReceiptV4, Error> {
+    ) -> Result<(usize, FileReceiptV4), Error> {
+        self.check_caller(caller)?;
         key.validate()?;
         if key.fs_uuid != self.fs_uuid
             || self.principals[key.group_id as usize] != caller.principal_id
         {
             return Err(Error::Unauthorized);
         }
-        let (_, receipt) = self.exact(key)?.ok_or(Error::Stale)?;
+        let (slot, receipt) = self.exact(key)?.ok_or(Error::Stale)?;
         if receipt.owner_principal_id != caller.principal_id {
             return Err(Error::Unauthorized);
         }
-        Ok(receipt)
+        Ok((slot, receipt))
     }
 }
 

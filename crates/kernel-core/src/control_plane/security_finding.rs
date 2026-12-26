@@ -453,6 +453,30 @@ impl FindingCustody {
         Ok(())
     }
 
+    /// Drop only undispatched views of an already fenced, physically
+    /// retired source. No receipt, review claim or evaluation debit is
+    /// cleared. A failed stop proof leaves all slots with the old owner.
+    pub fn retire_stopped_source(
+        &mut self,
+        actor: Identity,
+        verify_stop: impl FnOnce(Identity) -> Result<(), Error>,
+    ) -> Result<usize, Error> {
+        if self.security_live || !actor.valid() || actor != self.security {
+            return Err(Error::Denied);
+        }
+        verify_stop(actor)?;
+        let mut count = 0;
+        for slot in &mut self.rows {
+            if slot.as_ref().is_some_and(|row| {
+                row.observation.scope.security_epoch == self.security_epoch && row.finding.is_none()
+            }) {
+                *slot = None;
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
     /// The caller has verified the successor's durable lifecycle generation.
     pub fn restore_role(
         &mut self,
@@ -682,7 +706,9 @@ impl FindingCustody {
             r.review_eligible
                 && current.scope.now_ns < r.expires_ns
                 && prior.scope.boot_epoch == key.boot_epoch
-                && prior.scope.security_epoch == key.security_epoch
+                // Carry completed reviews through source replacement.
+                // Unsettled old claims remain keyed to their original epoch.
+                && (prior.scope.security_epoch == key.security_epoch || r.terminal.is_some())
                 && prior.scope.domain_id == current.scope.domain_id
                 && prior.scope.target == current.scope.target
                 && prior.evidence_digest == current.evidence_digest
@@ -1148,6 +1174,84 @@ mod tests {
             .unwrap();
         }
     }
+    #[test]
+    fn stopped_source_drops_only_unsubmitted_views_and_preserves_feedback_debits() {
+        let mut q = FindingCustody::new(ROLE7, ROLE11, 1, 2).unwrap();
+        let mut o = registered();
+        q.reserve(ROLE7, o, FindingMode::Assisted).unwrap();
+        q.submit(ROLE7, &wire(), 150).unwrap();
+        assert!(
+            q.consume(ROLE11, 3, o, FindingMode::Assisted, true)
+                .unwrap()
+                .request_review
+        );
+        let original = q
+            .finalize_for_key(
+                ROLE11,
+                ORIGINAL_KEY,
+                FindingResolution::IndependentRuleRejected,
+                150,
+            )
+            .unwrap();
+        o.scope.snapshot_seq += 1;
+        q.reserve(ROLE7, o, FindingMode::Shadow).unwrap();
+        assert_eq!(
+            q.retire_stopped_source(ROLE7, |_| panic!()),
+            Err(Error::Denied)
+        );
+        q.suspend_role(Role::Security, ROLE7).unwrap();
+        assert_eq!(
+            q.retire_stopped_source(ROLE7, |_| Err(Error::Busy)),
+            Err(Error::Busy)
+        );
+        assert_eq!(q.occupied(), 2);
+        assert_eq!(
+            q.retire_stopped_source(ROLE7, |actor| {
+                assert_eq!(actor, ROLE7);
+                Ok(())
+            }),
+            Ok(1)
+        );
+        assert_eq!(q.retire_stopped_source(ROLE7, |_| Ok(())), Ok(0));
+        assert_eq!(q.occupied(), 1);
+        assert_eq!(q.evaluations, 2);
+        assert_eq!(
+            q.query_disposition_for_key(ROLE11, ORIGINAL_KEY),
+            Ok(original)
+        );
+        let next = Identity {
+            generation: 2,
+            ..ROLE7
+        };
+        q.restore_role(Role::Security, ROLE7, next, 1).unwrap();
+        assert_eq!(
+            q.retire_stopped_source(ROLE7, |_| panic!()),
+            Err(Error::Denied)
+        );
+        o.scope.security_epoch += 1;
+        q.reserve(next, o, FindingMode::Assisted).unwrap();
+        let mut retry = wire();
+        retry[16..24].copy_from_slice(&o.scope.security_epoch.to_le_bytes());
+        retry[32..40].copy_from_slice(&o.scope.snapshot_seq.to_le_bytes());
+        q.submit(next, &retry, 150).unwrap();
+        let target = q
+            .consume(ROLE11, 3, o, FindingMode::Assisted, true)
+            .unwrap();
+        assert!(!target.request_review);
+        assert_ne!(target.key, ORIGINAL_KEY);
+        assert_eq!(
+            q.finalize_for_key(
+                ROLE11,
+                target.key,
+                FindingResolution::IndependentRuleEntered,
+                150
+            ),
+            Err(Error::Denied)
+        );
+        q.finalize_for_key(ROLE11, target.key, FindingResolution::Recorded, 150)
+            .unwrap();
+    }
+
     #[test]
     fn shadow_and_offline_downgrade_never_enqueue_review() {
         for (registered_mode, current_mode, authorized) in [

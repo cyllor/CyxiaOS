@@ -1,9 +1,9 @@
 //! Bounded F01 capability and topology queries.
 //!
 //! AArch64 boot uses [`TopologyView`] to qualify the fixed set of signed
-//! context targets. Hardware observations, permanent boot storage and live
-//! dispatch admission belong to the platform. The general query, dynamic
-//! publisher and AI views remain models. This crate issues no authority.
+//! context targets. VirtIO SPI admission uses [`TopologyPublisher`] to
+//! retire a routing view after GIC readback. Hardware observations, storage
+//! and live authority remain with the platform. AI views remain models.
 //!
 //! Modelled invariants:
 //!
@@ -537,6 +537,19 @@ pub struct CpuRecord {
     pub features: FeatureReport,
 }
 
+impl CpuRecord {
+    /// Empty fixed-capacity storage. The zero generation prevents this
+    /// sentinel from being published as an observed CPU.
+    pub const UNOBSERVED: Self = Self {
+        cpu: CpuId::new(0),
+        generation: 0,
+        online: OnlineState::Unknown,
+        health: HealthState::Unknown,
+        admission: AdmissionState::Unknown,
+        features: FeatureReport::Unknown,
+    };
+}
+
 /// Workload affinity constraint.
 ///
 /// This set can only narrow the eligible intersection; it cannot make a CPU
@@ -779,14 +792,7 @@ pub struct TopologyPublisher {
 impl TopologyPublisher {
     /// Start from a validated initial observation.
     pub fn bootstrap(initial: &TopologyView<'_>) -> Self {
-        let mut records = [CpuRecord {
-            cpu: CpuId::new(0),
-            generation: 0,
-            online: OnlineState::Unknown,
-            health: HealthState::Unknown,
-            admission: AdmissionState::Unknown,
-            features: FeatureReport::Unknown,
-        }; HAL_TOPOLOGY_CPUS_MAX];
+        let mut records = [CpuRecord::UNOBSERVED; HAL_TOPOLOGY_CPUS_MAX];
         records[..initial.cpus.len()].copy_from_slice(initial.cpus);
         Self {
             version: initial.version,
@@ -838,6 +844,17 @@ impl TopologyPublisher {
     /// published one means readback failed and recovery must advance again.
     pub const fn attempted_generation(&self) -> u64 {
         self.attempted_generation
+    }
+
+    /// Last accepted observations, including during a failed transition.
+    /// New work must still pass [`Self::eligibility`] with the live owner.
+    pub fn observed_view(&self) -> TopologyView<'_> {
+        TopologyView {
+            version: self.version,
+            platform: self.platform,
+            generation: self.current_generation,
+            cpus: &self.records[..self.count],
+        }
     }
 
     /// Whether `view` is the current, same-platform topology generation.

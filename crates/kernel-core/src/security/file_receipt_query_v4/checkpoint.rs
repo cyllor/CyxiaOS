@@ -13,7 +13,6 @@ use crate::security::{
     },
     file_structure_v1::BLOCK,
 };
-use sha2::{Digest, Sha256};
 
 const DOMAIN: &[u8; 16] = b"CYX/F06/CUT/0001";
 const PREFIX: usize = DOMAIN.len() + RECEIPT_KEY_BYTES;
@@ -111,23 +110,12 @@ impl MountedReceiptQuery<'_> {
         expected: &CheckpointPrepareRequest<'_>,
         coordinator: &mut CheckpointCoordinator,
     ) -> Result<CheckpointManifest, Error> {
-        self.check_caller(caller)?;
-        let row = self.for_principal(caller, file.key)?;
+        let (_, row) = self.for_principal(caller, file.key)?;
         if row.issued_boot_epoch >= self.boot_epoch {
             return Err(Error::Stale);
         }
-        if row.status != 3 || row.result != 0 {
-            return Err(Error::Unknown);
-        }
-        if row.completed_prefix as usize != BLOCK
-            || row.write_seq == 0
-            || row.commit_lsn == 0
-            || row.log_epoch == 0
-            || row.txid == 0
-            || file.operation_digest == [0; 32]
-            || file.operation_digest != row.operation_digest
-            || row.output_digest != <[u8; 32]>::from(Sha256::digest(page))
-            || &page[..DOMAIN.len()] != DOMAIN
+        super::verify_binding_page(&row, file.operation_digest, page)?;
+        if &page[..DOMAIN.len()] != DOMAIN
             || page[DOMAIN.len()..PREFIX] != file.key.encode()
             || file.workspace_root == 0
         {

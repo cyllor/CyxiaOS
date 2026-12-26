@@ -88,7 +88,9 @@
 //! local node ticket, not `GraphAdmit`; F12/F13/F04/F09/F08 integration is
 //! absent. All bounds are host-model storage limits only.
 
+mod retained_batch;
 mod scheduler_waits;
+pub use retained_batch::{RetainedWakeBatch, quiesce_worker};
 pub use scheduler_waits::SchedulerWaits;
 
 /// Version of this source-level candidate model.

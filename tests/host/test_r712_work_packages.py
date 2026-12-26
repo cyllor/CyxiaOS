@@ -1,44 +1,9 @@
 """Check the development table independently of the design index and runtime gates."""
-import csv
 from hashlib import sha256
-import io
 import json
-from pathlib import Path
-import re
 import unittest
 
-from tools.r712_catalog import checked_inputs, require, unique
-
-
-ROOT = Path(__file__).resolve().parents[2]
-TABLE = ROOT / "docs/implementation/r712-work-packages.md"
-STATES = ("运行路径", "选配路径", "候选实现", "验证工具", "待接入")
-
-
-def check_rows(lines, expected):
-    """Verify identity, scope and local source references only. No verdict is inferred."""
-    seen = set()
-    for number, line in enumerate(lines, 1):
-        line = line.strip()
-        if not re.match(r"\|\s*R6-", line):
-            continue
-        columns = [cell.strip() for cell in line.split("|")]
-        require(len(columns) == 8 and not columns[-1], f"expected six columns at line {number}")
-        _, key, title, state, source, implementation, remaining, _ = columns
-        require(key not in seen, f"duplicate work package {key}")
-        require(expected.get(key) == title, f"unknown work package or changed title at line {number}: {key}")
-        require(state in STATES, f"{key} requires a development state, got {state!r}")
-        for name, value in (("implementation", implementation), ("remaining scope", remaining)):
-            require(value.upper() not in {"", "-", "—", "无", "N/A", "TBD", "PASS", "运行通过", "正式通过"},
-                    f"{key} requires explicit {name}")
-        link = re.fullmatch(r"\[[^\]]+\]\(([^#()\s]+)(?:#L\d+(?:-L\d+)?)?\)", source)
-        require(link and not Path(link[1]).is_absolute(), f"{key} requires a local relative source link")
-        path = (TABLE.parent / link[1]).resolve()
-        require(path.is_relative_to(ROOT) and path != TABLE and path.is_file(), f"{key} invalid source {source}")
-        with path.open("rb") as stream:
-            require(stream.read(1), f"{key} empty source {source}")
-        seen.add(key)
-    require(seen == expected.keys(), f"missing work packages: {sorted(expected.keys() - seen)}")
+from tools.r712_work_packages import ROOT, STATES, TABLE, check_rows, title_index
 
 
 class WorkPackageTests(unittest.TestCase):
@@ -63,11 +28,7 @@ class WorkPackageTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        data = checked_inputs(ROOT / "docs/design/v0.4/r7.12")["implementation_map.csv"]
-        rows = unique(csv.DictReader(io.StringIO(data.decode("utf-8-sig"), newline="")), "work_package")
-        require(len(rows) == 60 and all(row["runtime"] == "NOT_RUN" for row in rows.values()),
-                "expected the 60 original unexecuted R7.12 design rows")
-        cls.expected = {key: row["title"] for key, row in rows.items()}
+        cls.expected = title_index()
         cls.fixture = [
             f"| {key} | {title} | {STATES[i % len(STATES)]} | "
             "[r712_catalog.py](../../tools/r712_catalog.py) | 离线读取设计 | 实体计时待验 |"

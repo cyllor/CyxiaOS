@@ -120,6 +120,32 @@ pub struct RecvWaitBridge<const WAITS: usize, const COMPLETIONS: usize> {
 }
 
 impl<const COMPLETIONS: usize> RecvWaitBridge<1, COMPLETIONS> {
+    /// The signed owner encountered a failed output preflight on the
+    /// original receive. Recheck both tables; no ticket, message or other
+    /// generation is retired. This operation has no guest selector.
+    pub fn withdraw_failed_preflight(
+        &mut self,
+        queue: &DirectionalEndpoint<1>,
+        receiver: crate::control_plane::Identity,
+        expected: WaitRecord,
+    ) -> Result<(), Error> {
+        queue.verify_unreserved_observer(
+            receiver,
+            expected.endpoint_generation,
+            expected.expected_completion_seq,
+        )?;
+        if self.mapped_wait_ref(
+            expected.endpoint_generation,
+            expected.expected_completion_seq,
+        ) != Some(expected.wait_ref)
+        {
+            return Err(Error::Stale);
+        }
+        self.model.withdraw_preflight(expected)?;
+        self.mappings[0] = None;
+        Ok(())
+    }
+
     /// Permanent owner teardown only. A caller cannot use this to withdraw
     /// a wait on a live queue, or to relinquish a receive held by recovery.
     pub fn retire_fenced_receive(&mut self, queue: &DirectionalEndpoint<1>) -> Result<(), Error> {
