@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 extern crate self as cyxia_ai_runtime;
 use std::sync::atomic::{AtomicUsize, Ordering};
+// PROCESS_IDENTITY
 // PRODUCTION_CAPACITY
 static SWAPS: AtomicUsize = AtomicUsize::new(0);
 static CHOICE: AtomicUsize = AtomicUsize::new(0);
@@ -54,7 +55,10 @@ mod user {
         poll_snapshot: PollSnapshot,
         signals: Signals, ready_since: u64, cpu_bound: bool,
     }
+    // Signal delivery and the descriptor wait backend are fixtures. No
+    // ppoll mask or stop signal is installed by these wake tests.
     impl Thread {
+        fn restore_poll_mask(&mut self) {}
         // PRODUCTION_RUNNABLE
     }
     struct Pending { order: Vec<u32>, signal: bool }
@@ -70,14 +74,23 @@ mod user {
         }
     }
     // PRODUCTION_IDLE_TYPE
-    struct Shared { idle_wait: Option<IdleWait>, pending: Pending, actions: (), dispatch: Option<(u64, DecisionSource)>, parked_active: u16 }
+    struct Shared { job: process_identity::JobControl, idle_wait: Option<IdleWait>, pending: Pending, actions: (), dispatch: Option<(u64, DecisionSource)>, parked_active: u16 }
     // PRODUCTION_THREAD_SLOTS
     struct Group { parked: [Thread; MAX_THREADS - 1], shared: Shared }
     impl Group {
         // PRODUCTION_GROUP
     }
     struct LocalIpc { wakes: Vec<u32> }
-    struct Runner { status: Status, thread: Thread, threads: Group, linux: bool, process: Process, memory: [u8; 64] }
+    mod spawn {
+        #[derive(Clone, Copy)]
+        pub struct Identity { pub tid: u32 }
+        #[derive(Clone, Copy)]
+        pub enum Request { Identity(Identity) }
+    }
+    impl Runner {
+        fn stop_pending_thread(&mut self, _: usize) -> bool { false }
+    }
+    struct Runner { pending_spawn: Option<spawn::Request>, status: Status, thread: Thread, threads: Group, linux: bool, process: Process, memory: [u8; 64] }
     // WAKE_FIXTURE
     mod preparation {
         use super::*;
@@ -99,10 +112,10 @@ mod user {
             assert_eq!(core::mem::size_of::<Thread>(), 4096);
             SWAPS.store(0, Ordering::SeqCst); CHOICE.store(0, Ordering::SeqCst);
             IPC_EPOCH.store(0, Ordering::SeqCst); FLUSHED.store(0, Ordering::SeqCst);
-            let mut runner = Runner { status: Status { state: UserState::Running, pid: 41, waits: 0, wakeups: 0 },
+            let mut runner = Runner { pending_spawn: None, status: Status { state: UserState::Running, pid: 41, waits: 0, wakeups: 0 },
                 linux: true, process: Process, memory: [0; 64], thread: thread(0, true, waiting),
                 threads: Group { parked: core::array::from_fn(|i| thread(i + 1, parked_active, waiting)),
-                    shared: Shared { idle_wait: None, pending: Pending { order: vec![], signal: false }, actions: (), dispatch: None, parked_active: 0 } } };
+                    shared: Shared { job: process_identity::JobControl::new(), idle_wait: None, pending: Pending { order: vec![], signal: false }, actions: (), dispatch: None, parked_active: 0 } } };
             for slot in 0..MAX_THREADS - 1 {
                 runner.threads.sync_parked_slot(slot);
             }
@@ -284,7 +297,7 @@ mod user {
         fn cached_indefinite_wait_observes_the_first_signal_or_display_completion() {
             for signal in [true, false] {
                 let mut r = runner(true, false);
-                r.thread.waiting = Some(Wait::Child { pid: -1, status: 0, nonblock: false });
+                r.thread.waiting = Some(Wait::Child { target: process_identity::WaitTarget::Any, options: 0, status: 0, nonblock: false });
                 for thread in &mut r.threads.parked { thread.waiting = Some(Wait::Display); }
                 let mut ipc = LocalIpc { wakes: vec![] };
                 r.prepare_threads(1, &mut ipc);

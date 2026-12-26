@@ -216,6 +216,11 @@ impl Process<'_> {
             started: false,
             #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
             profile: None,
+            #[cfg(all(
+                feature = "v0303-desktop-chrome-selftest",
+                feature = "v0303-cosmic-net-internet"
+            ))]
+            inet_peer: [None; FDS],
             scratch: scratch::Scratch::new(),
             fd: [None; FDS],
             threads,

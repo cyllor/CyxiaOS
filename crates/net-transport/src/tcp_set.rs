@@ -499,11 +499,30 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
 
     /// `Ok(0)` is end-of-stream: the peer closed and every byte was read.
     pub fn recv(&mut self, slot: usize, buf: &mut [u8]) -> Result<usize, Error> {
+        self.receive_bytes(slot, buf, false)
+    }
+
+    /// Inspect the next contiguous bytes without advancing the TCP receive queue.
+    pub fn peek(&mut self, slot: usize, buf: &mut [u8]) -> Result<usize, Error> {
+        self.receive_bytes(slot, buf, true)
+    }
+
+    fn receive_bytes(&mut self, slot: usize, buf: &mut [u8], peek: bool) -> Result<usize, Error> {
         let socket = self.open_socket(slot)?;
         if buf.is_empty() {
             return Ok(0);
         }
-        match socket.recv_slice(buf) {
+        let result = if peek {
+            // peek() checks FIN/reset like recv_slice(). peek_slice() in
+            // smoltcp 0.14 only examines the queue and misses EOF.
+            socket.peek(buf.len()).map(|bytes| {
+                buf[..bytes.len()].copy_from_slice(bytes);
+                bytes.len()
+            })
+        } else {
+            socket.recv_slice(buf)
+        };
+        match result {
             Ok(0) => Err(Error::WouldBlock),
             Ok(n) => Ok(n),
             Err(RecvError::Finished) => Ok(0),
@@ -919,18 +938,16 @@ impl<'a, P: Port, const N: usize> TcpSet<'a, P, N> {
         }
     }
 
+    /// Retire the slot handle. Use `udp_reset` when the slot will be reused.
     pub fn udp_close(&mut self, slot: usize) {
         let Some(handle) = self.udp.get_mut(slot).and_then(Option::take) else {
             return;
         };
-        // close() resets the endpoint and both queues but keeps the fixed
-        // storage slot; a later bind can reuse it without adding sockets.
         self.sockets.get_mut::<udp::Socket>(handle).close();
     }
 
     /// Close and clear a datagram socket but keep its fixed handle so the
     /// same slot can be bound again (unlike `udp_close`, which retires it).
-    /// Used by the kernel's temporary DNS resolver slot.
     pub fn udp_reset(&mut self, slot: usize) -> bool {
         let Some(handle) = self.udp.get(slot).copied().flatten() else {
             return false;

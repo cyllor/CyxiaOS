@@ -7,16 +7,15 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from doctor import RUST_BIN, env
+from desktop_test_support import process_identity, thread_capacity
 from test_governance_billing_priority import function
 
 
 def production_fixture(source=None):
     source = source or (ROOT / 'kernel/src/desktop/user/threads.rs').read_text()
-    capacity = [line for line in source.splitlines()
-                if line.startswith('pub(super) const MAX_THREADS:')]
-    if len(capacity) != 1:
-        raise ValueError('ambiguous production thread capacity')
+    capacity = thread_capacity(source)
     prepare = function(source, '    pub(super) fn prepare_threads(')
     # Only the memory swap primitive is observed; each call forwards to the
     # real core::mem::swap. The production control flow and policies are intact.
@@ -41,7 +40,8 @@ def production_fixture(source=None):
         .replace('// PRODUCTION_SLEEP_INTERRUPTED', function(event, '    pub(super) fn sleep_interrupted(')))
     return ((ROOT / 'tests/host/thread_prepare_harness.rs').read_text()
         .replace('// WAKE_FIXTURE', wake_fixture)
-        .replace('// PRODUCTION_CAPACITY', capacity[0].replace('pub(super)', 'pub'))
+        .replace('// PROCESS_IDENTITY', process_identity())
+        .replace('// PRODUCTION_CAPACITY', capacity.replace('pub(super)', 'pub'))
         .replace('// PRODUCTION_THREAD_SLOTS', function(source, 'fn thread_slots('))
         .replace('// PRODUCTION_RUNNABLE', runnable)
         .replace('// PRODUCTION_IDLE_TYPE', '#[derive(Clone, Copy)]\n' + function(source, 'pub(super) struct IdleWait'))

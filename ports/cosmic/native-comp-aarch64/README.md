@@ -78,16 +78,16 @@ git cyx-run env PATH="$Q:$PATH" TMPDIR="$D" python3 -B tools/check_cosmic_comp_a
 ```
 
 The base compositor tree is
-`bb2be7cb0cf09bb524f988e5d6577217a6bcd388f49dd59946688802e13fba9e`.
-The reference static compositor took 7,804 executable pages including its
-stack. Its ELF SHA-256 was
+`11e790c141c34c6fe06a387295a6211d1c5b3ec040398e837cd2a0c570466ee2`.
+The reference build before wheel support took 7,804 executable pages
+including its stack. Its compositor ELF SHA-256 was
 `74fca2dbd05fcd9ec12e3704fe5fe3b0b9f2ab733d24e5f88e151641ef81c0d8`.
 The matching standalone client ELF SHA-256 was
 `77afbe7bcef5dc5d2071f66b2cc515ca16f450d66f0436dd773fbcf72d2354fb`.
 An optional `--shm` build applies the repository’s pinned
 `native-compositor-performance-v1` and Smithay patches in a separate
 tree, with identity
-`255fbd7e1fa97fa1b3c8d821f17c55777b353f1f938643ace04025bb67f9f8a2`.
+`dbf36ff81917434b03841ef6d5c474c77cc0e2fcd1564a8d43a2f66eaa8681d5`.
 The `--shm` tree is the only one that compiles
 `src/backend/cyxia/software.rs`; the plain `comp` tree (the one used by
 the 2026-12-15 V5 Chromium image) renders every frame through GLES.
@@ -100,6 +100,29 @@ on SHM frames rather than forcing the whole frame back to GLES. GLES
 frames still draw them; the first frame always uses GLES.
 Use the report generated in your own build directory to identify binaries
 since Rust can include build paths in the output.
+
+## Mouse wheel
+
+Both compositor builds apply `native-pointer-dispatch-v1/dispatch.patch`.
+The input decoder translates evdev wheel detents to Wayland units of 120.
+Up is negative and right is positive. High-resolution values take precedence
+over whole detents on the same axis within a SYN frame. A QEMU gear-button
+release paired with a wheel tick does not change the held-button bitmap.
+
+Run the decoder tests against the generated source. Use `comp` for GLES
+or `comp-shm` for the shared-memory build.
+
+```sh
+rustc --edition=2024 --test "$D/build/comp-shm/src/backend/cyxia/native.rs" -o "$D/input-tests"
+"$D/input-tests"
+```
+
+To test a desktop image, install the rebuilt `cosmic-comp.elf` in a fresh
+desktop catalog and rebuild the kernel with that catalog. In Chromium,
+place the pointer over a long page with distinct color bands. Send five
+QMP `wheel-down` press/release pairs followed by five `wheel-up` pairs.
+Check the band boundary and scrollbar after each direction. Both should
+move and then return to their initial positions.
 
 ## Evidence and scope
 

@@ -387,6 +387,11 @@ impl Runner {
             UserState::Waiting
         };
     }
+    #[cfg(feature = "cosmic-session")]
+    pub(super) fn has_runnable_sibling(&self) -> bool {
+        self.threads.parked_slots().any(|i| self.threads.parked[i].runnable())
+    }
+
     pub(super) fn has_runnable_thread(&self) -> bool {
         #[cfg(feature = "ported")]
         if self.threads.shared.job.stopped() {

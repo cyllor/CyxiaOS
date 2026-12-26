@@ -553,6 +553,23 @@ mod tests {
 
     #[cfg(feature = "udp")]
     #[test]
+    fn datagram_close_reuses_storage_across_ephemeral_binds() {
+        let mut service = dns_service();
+        let owner = 99;
+        for _ in 0..=cyxia_net_transport::tcp_set::UDP_SLOTS {
+            let socket = service
+                .datagram_socket(owner, NativeNetAuthority::InternetClient)
+                .unwrap();
+            service.bind(owner, socket, [0; 4], 0).unwrap();
+            let (_, port) = service.name(owner, socket, false).unwrap();
+            assert_ne!(port, 0);
+            service.close(owner, socket).unwrap();
+            assert!(service.name(owner, socket, false).is_err());
+        }
+    }
+
+    #[cfg(feature = "udp")]
+    #[test]
     fn service_resolve_a_uses_loopback_udp_slot_and_releases_it() {
         use cyxia_net_transport::dns::{Address, MAX_QUERY_BYTES, QueryType, encode_query};
         let mut service = dns_service();
@@ -1017,6 +1034,9 @@ impl<'a, P: Port> Service<'a, P> {
     pub fn read(&mut self, owner: u32, raw: u64, out: &mut [u8]) -> Result<usize, Errno> {
         self.sockets.recv(owner, Handle::from_raw(raw), out)
     }
+    pub fn peek(&mut self, owner: u32, raw: u64, out: &mut [u8]) -> Result<usize, Errno> {
+        self.sockets.peek(owner, Handle::from_raw(raw), out)
+    }
     pub fn write(&mut self, owner: u32, raw: u64, bytes: &[u8]) -> Result<usize, Errno> {
         self.sockets.send(owner, Handle::from_raw(raw), bytes)
     }
@@ -1172,12 +1192,12 @@ impl<'a, P: Port> Service<'a, P> {
             dns_udp::resolve_a_name_at(set, slot, server, name, &mut now, retry, next_id)
         };
         self.clock_floor = self.clock_floor.max(now);
-        self.sockets.backend_mut().release_resolver_udp(slot);
+        self.sockets.backend_mut().release_udp(slot);
         result
     }
 
     /// Reserve a free fixed UDP slot and bind it to an ephemeral source port.
-    /// The caller (or the error path here) releases it via `release_resolver_udp`.
+    /// The caller (or the error path here) releases it via `release_udp`.
     #[cfg(any(
         feature = "openssh-server",
         feature = "v0303-cosmic-net-internet",
@@ -1208,7 +1228,7 @@ impl<'a, P: Port> Service<'a, P> {
             found.is_some()
         };
         if !bound {
-            self.sockets.backend_mut().release_resolver_udp(slot);
+            self.sockets.backend_mut().release_udp(slot);
             return Err(DnsError::Transport);
         }
         Ok(slot)

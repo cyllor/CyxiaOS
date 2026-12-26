@@ -9,11 +9,11 @@ use cyxia_posix::{
     },
 };
 
-pub const SLOTS: usize = 16;
+pub const SLOTS: usize = 32;
 const LISTENERS: usize = 4;
 const BACKLOG: usize = 4;
 const LISTENER_BASE: u32 = 0x100;
-const ACTIVE_LIMIT: usize = 12;
+const ACTIVE_LIMIT: usize = 28;
 const PENDING_LIMIT: usize = 8;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -139,11 +139,7 @@ impl<'a, P: Port> Backend<'a, P> {
             feature = "udp"
         ))]
         for slot in 0..UDP_SLOTS {
-            if self.udp_used[slot] {
-                self.set.udp_close(slot);
-                self.udp_used[slot] = false;
-                self.udp_wakes[slot] = 0;
-            }
+            self.release_udp(slot);
         }
     }
     #[cfg(any(
@@ -202,7 +198,7 @@ impl<'a, P: Port> Backend<'a, P> {
             .count()
     }
     /// Reserve one unbound UDP slot for the kernel resolver. The slot stays
-    /// marked used until `release_resolver_udp` so ordinary `datagram_socket`
+    /// marked used until `release_udp` so ordinary `datagram_socket`
     /// allocation cannot race it.
     #[cfg(any(
         feature = "openssh-server",
@@ -220,14 +216,14 @@ impl<'a, P: Port> Backend<'a, P> {
         Some(index)
     }
 
-    /// Release a resolver slot without retiring its fixed socket handle so a
-    /// later resolve or ordinary datagram socket can bind it again.
+    /// Both ordinary datagrams and the resolver borrow preallocated sockets.
+    /// Reset the endpoint and queues while keeping the handle for the next bind.
     #[cfg(any(
         feature = "openssh-server",
         feature = "v0303-cosmic-net-internet",
         feature = "udp"
     ))]
-    pub(super) fn release_resolver_udp(&mut self, index: usize) {
+    pub(super) fn release_udp(&mut self, index: usize) {
         if self.udp_used.get(index) == Some(&true) {
             self.set.udp_reset(index);
             self.udp_used[index] = false;
@@ -573,6 +569,13 @@ impl<P: Port> InetBackend for Backend<'_, P> {
         self.observe(s);
         result
     }
+    fn peek(&mut self, id: ConnId, bytes: &mut [u8]) -> Result<usize, Errno> {
+        let s = self.active(id)?;
+        if self.read_shutdown[s] {
+            return Ok(0);
+        }
+        self.set.peek(s, bytes).map_err(errno)
+    }
     fn shutdown_write(&mut self, id: ConnId) -> Result<(), Errno> {
         let s = self.active(id)?;
         self.set.shutdown_write(s).map_err(errno)?;
@@ -593,9 +596,7 @@ impl<P: Port> InetBackend for Backend<'_, P> {
             feature = "udp"
         ))]
         if let Some(index) = self.udp_index(id) {
-            self.set.udp_close(index);
-            self.udp_used[index] = false;
-            self.udp_wakes[index] = 0;
+            self.release_udp(index);
             return;
         }
         if let Ok(index) = self.listener(id) {

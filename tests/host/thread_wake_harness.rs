@@ -1,7 +1,6 @@
 // Process-owned dependencies for the production wake, restart, and nanosleep
 // bodies. Keep the syscall context and wait descriptor on the target thread.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Errno { Intr = 4, Io = 5, Badf = 9, Again = 11, Fault = 14, Timedout = 110 }
+pub(super) use super::Errno;
 type Interest = ();
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // PRODUCTION_WAIT

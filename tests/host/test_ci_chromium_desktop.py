@@ -181,3 +181,39 @@ class DesktopAcceptance(unittest.TestCase):
             desktop.Desktop.focus_page(guest)
             self.assertEqual(move.call_count, 3)
             button.assert_not_called()
+
+
+class DesktopResourcePressure(unittest.TestCase):
+    def test_competing_workers_must_all_advance_and_be_preemptible(self):
+        import desktop_resource_pressure as pressure
+
+        first = dict(ai_slices=4, preemptions=6, last_slice_ms=1)
+        next_row = dict(ai_slices=5, preemptions=7, last_slice_ms=1)
+        a = {1: first, 2: first}
+        b = {1: next_row, 2: next_row}
+        pressure.check_progress([1, 2], a, b)
+        for pids, second in [
+            ([1, 1], {1: next_row}),
+            ([1, 2], {1: next_row}),
+            ([1, 2], {1: next_row, 2: dict(next_row, ai_slices=4)}),
+            ([1, 2], {1: next_row, 2: dict(next_row, preemptions=6)}),
+            ([1, 2], {1: next_row, 2: dict(next_row, last_slice_ms=8)}),
+        ]:
+            with self.subTest(pids=pids, second=second), self.assertRaises(RuntimeError):
+                pressure.check_progress(pids, a, second)
+
+    def test_snapshot_uses_new_records_and_distinguishes_object_capacity(self):
+        import desktop_resource_pressure as pressure
+
+        class Guest:
+            text = b'AI_DOMAIN name=process grant_units=0 release_units=0\nAI_SYSTEM_END\n'
+
+            def command(self, _):
+                self.text += (b'AI_DOMAIN name=process failed=0 capacity=1 grant_units=320 release_units=0\n'
+                              b'OFD_OBJECTS live=120 references=120 retired=0 capacity=1024\n')
+
+            def poll(self):
+                self.text += b'AI_SYSTEM_END\n'
+
+        self.assertEqual(pressure.snapshot(Guest()), dict(grant_units=320, release_units=0,
+                         live=120, references=120, retired=0, capacity=1024))

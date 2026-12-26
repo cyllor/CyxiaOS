@@ -15,8 +15,8 @@ require = dispatch.require
 PORT = base.ROOT / "ports/cosmic/native-comp-aarch64"
 TARGET = "aarch64-unknown-linux-musl"
 TREES = {
-    "comp": "bb2be7cb0cf09bb524f988e5d6577217a6bcd388f49dd59946688802e13fba9e",
-    "comp-shm": "255fbd7e1fa97fa1b3c8d821f17c55777b353f1f938643ace04025bb67f9f8a2",
+    "comp": "11e790c141c34c6fe06a387295a6211d1c5b3ec040398e837cd2a0c570466ee2",
+    "comp-shm": "dbf36ff81917434b03841ef6d5c474c77cc0e2fcd1564a8d43a2f66eaa8681d5",
 }
 ASSETS = "47a4f77c86bb58d4a9e06d83c0078f32ceb0a95196c912356facec5bdb67a4ca"
 
