@@ -30,10 +30,9 @@ const DEADLINE_DETAIL_WORDS: usize = 14;
 static DEADLINE_DETAIL: [AtomicU64; DEADLINE_DETAIL_WORDS] =
     [const { AtomicU64::new(0) }; DEADLINE_DETAIL_WORDS];
 
-pub(in super::super) const ROLE_WORKER_METADATA_BYTES: usize =
-    core::mem::size_of_val(&LOAD)
-        + core::mem::size_of_val(&FAILURE)
-        + core::mem::size_of_val(&DEADLINE_DETAIL);
+pub(in super::super) const ROLE_WORKER_METADATA_BYTES: usize = core::mem::size_of_val(&LOAD)
+    + core::mem::size_of_val(&FAILURE)
+    + core::mem::size_of_val(&DEADLINE_DETAIL);
 
 #[repr(u64)]
 enum Failure {
