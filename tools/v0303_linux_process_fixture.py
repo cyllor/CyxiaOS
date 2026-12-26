@@ -145,6 +145,56 @@ def guest_failure_marker(serial, raw_serial=b""):
     return None
 
 
+def terminal_failure_uart_detail(marker, serial):
+    """Bounded, non-authoritative detail from complete validated UART lines.
+
+    Only the existing signed startup reason and preceding resident witness
+    are retained. No raw UART, unrelated application text, or new QMP read is
+    consumed. A diagnostic does not alter failure classification.
+    """
+    if marker != "SECURE_DEGRADED":
+        return {}
+    # serial contains only validated frame payloads. Ignore partial boundary
+    # lines and parse only a bounded suffix; no raw-frame evidence is used.
+    tail = serial[-4096:]
+    if len(serial) > len(tail):
+        _, _, tail = tail.partition(b"\n")
+    lines = tail.split(b"\n")[:-1][-32:]
+    reason_pattern = (
+        rb"V020_STARTUP state=SECURE_DEGRADED reason="
+        rb"(signed_media_unavailable|signed_roles_fenced|kaslr_unavailable|"
+        rb"lifecycle_packages_unqualified|network_policy_rejected|"
+        rb"role_services_unqualified|snapshot_authority_unqualified|"
+        rb"business_package_unqualified) command=status"
+    )
+    witness_pattern = (
+        rb"(V020_SIGNED_RESIDENT_(?:FAULT|OVERRUN|DEADLINE|COORD_OVERRUN|"
+        rb"EXIT|ROLE_FAULT)) a=([0-9]{1,20}) b=([0-9]{1,20}) c=([0-9]{1,20})"
+    )
+    banners = [(index, re.fullmatch(reason_pattern, line))
+               for index, line in enumerate(lines)]
+    banners = [(index, reason) for index, reason in banners if reason is not None]
+    if len(banners) != 1:
+        # Multiple complete banners in the retained window are ambiguous.
+        return {}
+    index, reason = banners[0]
+    detail = {"authoritative": False, "reason": reason.group(1).decode("ascii")}
+    if detail["reason"] == "signed_roles_fenced":
+        for line in reversed(lines[max(0, index - 8):index]):
+            witness = re.fullmatch(witness_pattern, line)
+            if witness is None:
+                continue
+            values = [int(value) for value in witness.groups()[1:]]
+            if any(value >= 1 << 64 for value in values):
+                break
+            detail["preceding_signed_resident_witness"] = {
+                "label": witness.group(1).decode("ascii"),
+                **dict(zip(("a", "b", "c"), values, strict=True)),
+            }
+            break
+    return detail
+
+
 def terminal_mapped_range(loads, location, extent, name, flags=4):
     va, pa = location["va"], location["pa"]
     require(type(va) is int and type(pa) is int
@@ -1270,8 +1320,14 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                 qmp.deadline = previous
 
         def failure_snapshot(marker, phase):
-            result.setdefault("terminal_failure", {"marker": marker, "phase": phase,
-                "validated_uart_frame": marker.encode("ascii") in serial})
+            if "terminal_failure" not in result:
+                terminal = {"marker": marker, "phase": phase,
+                            "validated_uart_frame": marker.encode("ascii") in serial}
+                if terminal["validated_uart_frame"]:
+                    detail = terminal_failure_uart_detail(marker, serial)
+                    if detail:
+                        terminal["validated_uart_detail"] = detail
+                result["terminal_failure"] = terminal
             if not terminal_snapshot_attempted:
                 try:
                     stop_snapshot()
