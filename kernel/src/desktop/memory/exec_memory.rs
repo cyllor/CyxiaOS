@@ -60,8 +60,8 @@ const _: () = {
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     {
         let session = cfg!(feature = "v0303-desktop-chrome-selftest");
-        assert!(RESERVED_BYTES == if session { 256 } else { 64 } << 20);
-        assert!(super::user_heap::RESERVED_BYTES == if cfg!(feature = "fusion-chromium-internet") { 128 } else if session { 192 } else { 144 } << 20);
+        assert!(RESERVED_BYTES == if cfg!(feature = "fusion-chromium-internet") { 192 } else if session { 256 } else { 64 } << 20);
+        assert!(super::user_heap::RESERVED_BYTES == if cfg!(feature = "fusion-chromium-internet") { 160 } else if session { 192 } else { 144 } << 20);
         assert!(LAYOUT.stack_base + LAYOUT.stack_pages as u64 * 4096 <= cyxia_posix::vm::BASE);
         assert!(cyxia_posix::vm::END <= 1 << 30);
         assert!(LAYOUT.image_end <= cyxia_posix::shared_memory::BASE);

@@ -1,6 +1,8 @@
 //! Host-only checks against the actual selftest components. No browser verdict.
 #![allow(dead_code)]
 type Result<T> = core::result::Result<T, i64>;
+#[cfg(feature = "fusion-chromium-internet")]
+fn report(_: &str, _: u64, _: u64, _: u64) {}
 mod process {
     pub(super) const FDS: usize = 256;
 }
@@ -830,6 +832,28 @@ fn canonical_role_arguments_bind_only_the_signed_image_and_exact_keys() {
             assert!(check(&args, Snapshot::Context).is_err());
             context[4] = "--shared-files=v8_context_snapshot_data:101";
             assert!(check(&context, Snapshot::Context).is_err());
+        }
+        #[cfg(feature = "fusion-chromium-internet")]
+        {
+            // Chromium forwards the fixed browser feature lists sorted by name.
+            let launcher = include_str!("../../kernel/src/arch/aarch64/smp/browser_start/process.rs");
+            for key in ["--enable-features=", "--disable-features="] {
+                let prefix = format!("b\"{key}");
+                let raw = launcher.lines()
+                    .filter_map(|line| line.trim().strip_prefix(&prefix))
+                    .find(|line| line.contains("V8"))
+                    .unwrap().trim_end_matches("\",");
+                let mut flags = raw.split(',').collect::<Vec<_>>();
+                flags.sort_unstable();
+                let exact = format!("{key}{}", flags.join(","));
+                let extra = format!("{exact},Unrelated");
+                let mut changed = args.clone();
+                changed.push(&exact);
+                validate(&changed).unwrap();
+                changed.pop();
+                changed.push(&extra);
+                assert!(validate(&changed).is_err());
+            }
         }
         let mut sync = args.clone();
         sync.push("--disable-features=ConditionallySkipGpuChannelFlush");

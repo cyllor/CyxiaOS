@@ -10,14 +10,14 @@ use cyxia_kernel_core::grants::{
 };
 use cyxia_posix::{
     Errno,
-    shared_memory::{Backings, Batch, Info, OBJECTS, PAGE_SIZE, BACKING_PAGES as PAGES},
+    shared_memory::{BACKING_PAGES as PAGES, Backings, Batch, Info, OBJECTS, PAGE_SIZE},
 };
 
 #[cfg(any(feature = "large-memory", feature = "v0303-browser-wayland-selftest"))]
 pub const RESERVED_BYTES: u64 = (PAGES * PAGE_SIZE) as u64;
 #[cfg(feature = "v0303-browser-wayland-selftest")]
 pub const DISPLAY_END: u64 = if cfg!(feature = "fusion-chromium-internet") {
-    cyxia_platform_virt::RAM_BASE + 0x3000_0000
+    cyxia_platform_virt::RAM_BASE + 0x2e00_0000
 } else if cfg!(feature = "v0303-desktop-chrome-selftest") {
     cyxia_platform_virt::RAM_BASE + 0x3200_0000
 } else {
@@ -156,7 +156,18 @@ impl Store {
     }
 }
 static mut STORE: Store = Store::new();
-const _: () = assert!(OBJECTS == cyxia_ai_runtime::SHARED_OBJECT_MODEL_CAPACITY as usize);
+#[cfg(not(feature = "fusion-chromium-internet"))]
+use cyxia_ai_runtime::shared_object_policy as object_policy;
+#[cfg(feature = "fusion-chromium-internet")]
+use cyxia_ai_runtime::{
+    FUSION_SHARED_OBJECT_MODEL as OBJECT_MODEL, fusion_shared_object_policy as object_policy,
+};
+#[cfg(not(feature = "fusion-chromium-internet"))]
+const OBJECT_MODEL: (u64, u32) = (
+    cyxia_ai_runtime::SHARED_OBJECT_MODEL_ID,
+    cyxia_ai_runtime::SHARED_OBJECT_MODEL_CAPACITY,
+);
+const _: () = assert!(OBJECTS == OBJECT_MODEL.1 as usize);
 fn with<T>(f: impl FnOnce(&mut Store) -> Result<T, Errno>) -> Result<T, Errno> {
     // SAFETY: only serialized CPU0 foreground calls; IRQ/DMA never access this store.
     f(unsafe { &mut *core::ptr::addr_of_mut!(STORE) })
@@ -187,10 +198,9 @@ pub fn create(owner: Owner, allow_sealing: bool) -> Result<u64, Errno> {
         if s.base == 0 {
             return Err(Errno::Nodev);
         }
-        attempt.proposed(cyxia_ai_runtime::SHARED_OBJECT_MODEL_ID);
+        attempt.proposed(OBJECT_MODEL.0);
         let (allowed, model) =
-            cyxia_ai_runtime::shared_object_policy(s.backing.free_objects() as u32, 1)
-                .map_err(|_| Errno::Io)?;
+            object_policy(s.backing.free_objects() as u32, 1).map_err(|_| Errno::Io)?;
         attempt.decided(allowed, model);
         if !allowed {
             return Err(Errno::Nomem);

@@ -1786,7 +1786,10 @@ fn prepare(
             feature = "v0303-browser-wayland-chrome-selftest"
         ))]
         // Defer construction of hidden omnibox WebContents until after paint.
+        #[cfg(not(feature = "fusion-chromium-internet"))]
         b"--enable-features=NetworkServiceSandbox,NetworkServiceInProcess2,OmniboxAimPopupDeferCreation,OmniboxWebUIPopupDeferCreation",
+        #[cfg(feature = "fusion-chromium-internet")]
+        b"--enable-features=NetworkServiceSandbox,NetworkServiceInProcess2,OmniboxAimPopupDeferCreation,OmniboxWebUIPopupDeferCreation,V8Flag_regexp_interpret_all",
         #[cfg(all(
             feature = "v0303-browser-wayland-selftest",
             not(feature = "v0303-browser-wayland-chrome-selftest")
@@ -1803,7 +1806,12 @@ fn prepare(
         ))]
         // The trial admits one renderer. Reserve it for the requested page,
         // otherwise speculative toolbar WebUI consumes the slot at startup.
+        #[cfg(not(feature = "fusion-chromium-internet"))]
         b"--disable-features=ConditionallySkipGpuChannelFlush,SpareRendererForSitePerProcess,AudioServiceOutOfProcess,PassHistogramSharedMemoryOnLaunch,PreloadTopChromeWebUI",
+        // Fusion trial only: request interpreter execution to limit V8
+        // attempts to recycle revoked code addresses during GC.
+        #[cfg(feature = "fusion-chromium-internet")]
+        b"--disable-features=ConditionallySkipGpuChannelFlush,SpareRendererForSitePerProcess,AudioServiceOutOfProcess,PassHistogramSharedMemoryOnLaunch,PreloadTopChromeWebUI,V8Maglev,V8MemoryReducer,V8OptimizeJavascript,V8Sparkplug,V8Turbofan",
         // Software compositor: no disk-backed GPU shader cache in this guest.
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
         b"--disable-gpu-shader-disk-cache",
@@ -2358,6 +2366,16 @@ pub(super) fn launch(
                 } else {
                     1
                 };
+                #[cfg(feature = "fusion-chromium-internet")]
+                if ec == 0x20 && ctx.esr & 63 == 15 && ctx.pc == ctx.far {
+                    if proc.vm.frozen_fetch(proc.tid(), ctx.pc) {
+                        report("V5_JIT_WAIT", proc.tid(), ctx.pc, turn);
+                        proc.p.threads[proc.p.current].state = State::JitFetch;
+                        continue;
+                    }
+                    report("V5_JIT_FAULT", proc.tid(), proc.vm.writer().unwrap_or(0),
+                           proc.vm.writer_parked() as u64);
+                }
                 let resolved = if matches!(ctx.esr & 63, 4..=7) {
                     proc.vm.page(proc.m, ctx.far, access)
                 } else {

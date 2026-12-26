@@ -23,10 +23,12 @@ class WaylandRoles(unittest.TestCase):
         deps = library.parent if library.parent.name == "deps" else library.parent / "deps"
         with tempfile.TemporaryDirectory(prefix="cyx-wl-roles-") as temporary:
             binary = Path(temporary) / "roles"
-            subprocess.run([
-                os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
-                "tests/host/chromium_wayland_roles.rs", "-o", binary,
-                "--cfg", 'feature="v0303-browser-wayland-selftest"',
-                "--extern", f"cyxia_posix={library}", "-L", f"dependency={deps}",
-            ], cwd=ROOT, check=True, timeout=90)
-            subprocess.run([binary], cwd=ROOT, check=True, timeout=60)
+            for fusion in (False, True):
+                extra = ["--cfg", 'feature="fusion-chromium-internet"'] if fusion else []
+                subprocess.run([
+                    os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",
+                    "tests/host/chromium_wayland_roles.rs", "-o", binary,
+                    "--cfg", 'feature="v0303-browser-wayland-selftest"',
+                    *extra, "--extern", f"cyxia_posix={library}", "-L", f"dependency={deps}",
+                ], cwd=ROOT, check=True, timeout=90)
+                subprocess.run([binary], cwd=ROOT, check=True, timeout=60)

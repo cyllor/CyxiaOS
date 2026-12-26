@@ -18,6 +18,8 @@ pub(super) const TASKS: usize = if cfg!(feature = "fusion-chromium-internet") {
 pub(super) enum State {
     Unused,
     Ready,
+    #[cfg(feature = "fusion-chromium-internet")]
+    JitFetch,
     Futex(u64, u32, u64),
     Poll(u64, u64, u64, u64),
     Epoll(u64, u64, u64, u64),
@@ -288,6 +290,15 @@ impl Process<'_> {
                 } else {
                     target.regs[0] = (-9i64) as u64;
                 }
+                self.p.threads[i].state = State::Ready;
+            }
+            #[cfg(feature = "fusion-chromium-internet")]
+            if state == State::JitFetch {
+                if self.vm.writer_parked() || self.vm.writer().is_some() {
+                    continue;
+                }
+                // Resume at the original PC, without changing registers or
+                // granting execute access. Hardware rechecks the current PTE.
                 self.p.threads[i].state = State::Ready;
             }
             let res = match state {

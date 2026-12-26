@@ -13,7 +13,11 @@ use cyxia_posix::{Errno, usermem::MAX_PROCESSES};
 /// fixed shared capacity. Aggregate executable demand of the ported session
 /// components must be re-verified against this window when applets land; it is
 /// a versioned constant, not a silent enlargement of any existing pool.
-pub const PAGES: usize = if cfg!(feature = "v0303-browser-wayland-selftest") && !cfg!(feature = "cosmic-session") {
+pub const PAGES: usize = if cfg!(feature = "fusion-chromium-internet") {
+    // The pinned ARM catalog needs under 162 MiB including all initial
+    // stacks. Reserve 192 MiB, freeing 32 MiB each for heap and renderer.
+    49_152
+} else if cfg!(feature = "v0303-browser-wayland-selftest") && !cfg!(feature = "cosmic-session") {
     16384
 } else {
     65536
