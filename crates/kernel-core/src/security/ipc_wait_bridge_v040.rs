@@ -284,8 +284,9 @@ impl<const WAITS: usize, const COMPLETIONS: usize> RecvWaitBridge<WAITS, COMPLET
 
     /// Retire the acknowledged completion for one mapped blocking receive.
     ///
-    /// Call only after the native owner has committed `ack` for this exact
-    /// `(endpoint_generation, recv_seq)`. The model sets (or re-observes) the
+    /// Call after native ACK, or on a private staged bridge copy during the
+    /// validated native ACK credit callback for this exact pair. Publish the
+    /// staged copy only after native ACK succeeds. The model sets (or re-observes) the
     /// completion's ACK flag, then retires exactly that acknowledged fact
     /// and every terminal wait that expected its sequence, and finally drops
     /// this bridge mapping. The bridge itself stays alive: its `next_wait_ref`

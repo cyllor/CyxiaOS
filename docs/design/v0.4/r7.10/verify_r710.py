@@ -5,6 +5,43 @@ Without that path historical_preservation is HISTORICAL_UNAVAILABLE (never a his
 """
 import csv,json,collections,pathlib,sys,math,hashlib,argparse
 P=pathlib.Path(__file__).parent
+# The legacy checks use assert; an optimized interpreter would silently skip them.
+if not __debug__:
+    sys.exit('R710_INPUT_INTEGRITY: run without Python -O/PYTHONOPTIMIZE')
+
+def verify_input_manifest():
+    manifest=json.loads((P/'manifest.json').read_text(encoding='utf-8'))
+    root=P.resolve()
+    seen=set()
+    entries=manifest.get('files', [])
+    if len(entries)!=34:
+        sys.exit('R710_INPUT_INTEGRITY: expected 34 inventory entries')
+    for entry in entries:
+        name=entry['path']
+        target=(P/name).resolve()
+        if name in seen or not target.is_relative_to(root) or name=='manifest.json':
+            sys.exit('R710_INPUT_INTEGRITY: invalid or duplicate inventory path '+name)
+        seen.add(name)
+        if not target.is_file():
+            sys.exit('R710_INPUT_INTEGRITY: missing '+name)
+        data=target.read_bytes()
+        if len(data)!=entry['bytes'] or hashlib.sha256(data).hexdigest()!=entry['sha256']:
+            sys.exit('R710_INPUT_INTEGRITY: byte or SHA-256 mismatch '+name)
+    # Validate the complete known design input set, not only whatever entries
+    # a manifest happens to list; the checked-out Git tree authenticates manifest.json.
+    expected={str(x.relative_to(P)) for x in P.glob('modules/*.md')}
+    expected.update({
+        '00_Contract.md','16_Integration.md','17_Common_Contracts.md','18_ICD.md',
+        'README.md','architecture_R7.10.svg','audit_closure_matrix.csv',
+        'benchmark_profiles.csv','cross_module_cases.csv','implementation_map.csv',
+        'interface_cases.csv','interface_catalog.csv','interface_reuse.csv',
+        'profile_parameters.csv','r710_schema.json','r710_static_evidence.json',
+        'requirements_traceability.csv','verification_matrix.csv','verify_r710.py',
+    })
+    if seen!=expected:
+        sys.exit('R710_INPUT_INTEGRITY: inventory differs from recognized design inputs')
+
+verify_input_manifest()
 def rows(n,base=P):
     return list(csv.DictReader((base/(n+'.csv')).open(encoding='utf-8-sig')))
 def eval3(p,f):
@@ -56,6 +93,68 @@ assert eval3(rft,{'original_scope:RF-T16':True,'planned_affected_owner_rollback_
 names=set(schema['feature_facts'])|{'CPU'}
 def profile(yes):return {name:name in {'CPU','PLATFORM_IO',*yes} for name in names}
 configs=[('CPU-only','M1',[]),('network-stream','M3',['NETWORK','NETWORK_STREAM']),('KV-CPU','M2',['KV_CPU']),('device','M4',['DEVICE']),('cold','M2',['COLD_ANON']),('buffered-graph','M2',['GRAPH_CPU']),('stream-graph','M2',['GRAPH_CPU','GRAPH_CPU_STREAM']),('durable-root','M2',['DURABLE_ROOT']),('device-stream','M4',['DEVICE','GRAPH_DEVICE','GRAPH_DEVICE_STREAM'])]
+# Expand the original nine examples with a finite independent matrix:
+# CPU-only (with PLATFORM_IO explicitly false), every single feature, and
+# every pair with its transitive parents, across all five implementation stages.
+# Unknown consumption is retained as pending, never treated as an absent edge.
+def closed_profile(yes):
+    f={name:False for name in names}
+    f['CPU']=True
+    visiting=set()
+    def select(name):
+        if name in visiting:
+            raise ValueError('feature parent cycle '+name)
+        if f[name]:
+            return
+        visiting.add(name)
+        for parent in schema['feature_facts'][name]['parents']:
+            select(parent)
+        visiting.remove(name)
+        f[name]=True
+    for name in yes:
+        select(name)
+    return f
+
+def feature_profile_state(f):
+    unknown=False
+    for name,definition in schema['feature_facts'].items():
+        if f.get(name) is not True:
+            continue
+        for parent in definition['parents']:
+            if f.get(parent) is False:
+                return 'CONFIG_CONFLICT'
+            if f.get(parent) is None:
+                unknown=True
+    return 'UNBOUND' if unknown else 'DECLARED'
+
+feature_names=sorted(schema['feature_facts'])
+matrix_count=0
+matrix_specs=[()] + [(x,) for x in feature_names]
+matrix_specs.extend((x,y) for i,x in enumerate(feature_names) for y in feature_names[i+1:])
+for selected in matrix_specs:
+    f=closed_profile(selected)
+    if feature_profile_state(f)!='DECLARED':
+        raise ValueError('invalid declared feature closure '+str(selected))
+    for stage in ('M1','M2','M3','M4','M5'):
+        matrix_count+=1
+        chosen={k for k,s in S.items() if s['stage']<=stage and eval3(s['selection'],f) is True}
+        for k in chosen:
+            for e in S[k]['contracts']:
+                if eval3(e['when'],f) is True and (
+                    e['slice'] not in chosen or eval3(e['target_selection'],f) is not True
+                ):
+                    raise ValueError(f'missing required dependency: {selected} {stage} {k} -> {e["slice"]}')
+# Invalid and unknown parent declarations remain distinguishable.
+for name,definition in schema['feature_facts'].items():
+    for parent in definition['parents']:
+        f=closed_profile([name])
+        f[parent]=False
+        if feature_profile_state(f)!='CONFIG_CONFLICT':
+            raise ValueError('false parent failed closed: '+name)
+        f[parent]=None
+        if feature_profile_state(f)!='UNBOUND':
+            raise ValueError('unknown parent was not blocked: '+name)
+
 report={}
 for n,stage,yes in configs:
     f=profile(yes)
@@ -145,7 +244,7 @@ else:
     stored=json.loads((P/'r710_static_evidence.json').read_text(encoding='utf-8'))['historical_preservation']
     assert declared==hist==stored,('historical declaration must be HISTORICAL_UNAVAILABLE without R7.9 input',declared,stored)
 blocker=None if hist=='ALL_HISTORICAL_CSV_ROWS_AND_FIELDS_PRESERVED' else 'OWNER_BLOCKED_R7_9_EXTRACTED_DIRECTORY_NOT_PROVIDED'
-evidence={'status':'STATIC_DESIGN_SELF_CHECK_PASS','runtime':'NOT_RUN','formal_verdict':False,'independent_review':'PENDING','historical_preservation':hist,'historical_blocker':blocker,'historical_input':args.historical_dir,'configs':report,'prior_by_admission':dict(prior),'exit_by_producer':dict(exitc),'capacity_integer_cases':cases,'field_count':len(fields),'metric_count':len(B),'checks':['case intent/feature counterexamples','9 mandatory edges cannot be disabled','proof roles and counts','RF planned activation','field uniqueness and binding','capacity algebra and lower bound counterexample','measurements timing/scope fixtures','15 current entry anchors']}
+evidence={'status':'STATIC_DESIGN_SELF_CHECK_PASS','runtime':'NOT_RUN','formal_verdict':False,'independent_review':'PENDING','historical_preservation':hist,'historical_blocker':blocker,'historical_input':args.historical_dir,'configs':report,'prior_by_admission':dict(prior),'exit_by_producer':dict(exitc),'capacity_integer_cases':cases,'field_count':len(fields),'metric_count':len(B),'configuration_stage_combinations':matrix_count,'checks':['case intent/feature counterexamples','9 mandatory edges cannot be disabled','proof roles and counts','RF planned activation','field uniqueness and binding','capacity algebra and lower bound counterexample','measurements timing/scope fixtures','15 current entry anchors']}
 print(json.dumps(evidence,ensure_ascii=False,indent=2))
 if args.require_historical and hist!='ALL_HISTORICAL_CSV_ROWS_AND_FIELDS_PRESERVED':
     print('HISTORICAL_UNAVAILABLE: exact R7.9 extracted directory is required; refusing to claim historical preservation',file=sys.stderr)

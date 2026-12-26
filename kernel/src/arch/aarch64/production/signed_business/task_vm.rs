@@ -1717,13 +1717,20 @@ impl Vm<'_> {
                             .is_some_and(|mapping| !mapping.owned && !mapping.shared),
                     )
             })
-            .sum::<u64>();
+            .try_fold(0u64, |total, pages| {
+                total.checked_add(pages).ok_or(Errno::Capacity)
+            })?;
+        // Account all live custody sources before combining this owner's
+        // observation with its peer usage. A non-representable total is an
+        // admission failure, never a wrapped low commitment.
+        let committed_pages = (self.header.owned.iter().flatten().count() as u64)
+            .checked_add(anonymous)
+            .and_then(|total| total.checked_add(self.header.backings.committed_pages()))
+            .ok_or(Errno::Capacity)?;
         #[allow(unused_mut)]
         let mut usage = VmUsage {
             virtual_pages: self.active_pages(),
-            committed_pages: self.header.owned.iter().flatten().count() as u64
-                + anonymous
-                + self.header.backings.committed_pages(),
+            committed_pages,
             page_table_pages: u64::from(table.group_fixed) + u64::from(table.group_dynamic),
             metadata_bytes: METADATA_BYTES as u64,
         };

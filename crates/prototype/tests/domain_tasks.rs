@@ -60,6 +60,31 @@ fn ordinary_affinity_cannot_gain_control_or_an_unadmitted_cpu() {
 }
 
 #[test]
+fn affinity_recheck_respects_local_quarantine_until_recovery() {
+    let mut s = Scheduler::new();
+    s.register_group(key(1)).unwrap();
+    let mut wide = spec(10, 1, 1, 0, 10_000_000);
+    wide.allowed_mask = 3;
+    s.admit(wide, layout(1), 0).unwrap();
+    s.admit(spec(20, 1, 0, 0, 10_000_000), layout(1), 0)
+        .unwrap();
+    let d = s.dispatch(0, layout(1), 0, 1_000_000).unwrap().unwrap();
+    assert_eq!(
+        s.complete(d, 1_100_000, RunState::Runnable, 1_100_000),
+        Err(Error::Budget)
+    );
+    // Even an externally healthy roster cannot certify this local CPU.
+    assert_eq!(s.bind_affinity(key(10), 3, layout(1)), Err(Error::NotReady));
+    assert_eq!(s.thread_affinity(key(10)), Ok(3));
+    assert_eq!(s.bind_affinity(key(20), 1, layout(1)), Err(Error::NotReady));
+    // Other CPUs retain their independently admitted placement.
+    assert!(s.dispatch(1, layout(1), 1_100_000, 10).unwrap().is_some());
+    s.recover_cpu(0, layout(2), 1_100_000).unwrap();
+    assert_eq!(s.bind_affinity(key(20), 1, layout(1)), Err(Error::Stale));
+    assert_eq!(s.bind_affinity(key(20), 1, layout(2)), Ok(()));
+}
+
+#[test]
 fn delegated_syscall_uses_caller_budget_and_broker_physical_cpu_once() {
     let mut s = Scheduler::new();
     s.register_group(key(1)).unwrap();

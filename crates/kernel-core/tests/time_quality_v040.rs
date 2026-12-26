@@ -598,6 +598,31 @@ fn default_off_feature_wires_the_clock_helper_into_the_policy_lock_meter() {
     // path calls the real helper and consumes the F09 quality predicate.
     assert!(METER_SOURCE.contains("super::role_loader::read_clock_quality_v3()"));
     assert!(METER_SOURCE.contains("start.bounds_interval_with(end)"));
+    assert!(METER_SOURCE.contains("m.record_with_uncertainty("));
+    assert!(METER_SOURCE.contains("start.time_ns(),"));
+    assert!(METER_SOURCE.contains("end.time_ns(),"));
     assert!(METER_SOURCE.contains("m.record_unmeasured()"));
     assert!(ROLE_LOADER_SOURCE.contains("pub(super) fn read_clock_quality_v3()"));
+}
+
+#[test]
+fn qualified_observations_charge_both_endpoint_errors_without_advancing_raw_watermark() {
+    use cyxia_kernel_core::control_plane::policy_lock_v0199::{
+        CompletedSectionObservations, SectionKind,
+    };
+
+    let mut observations = CompletedSectionObservations::new();
+    let kind = SectionKind::EffectiveWork;
+    let budget = kind.budget_ns();
+    observations.record_with_uncertainty(kind, 100, 100 + budget - 1, 1, 1);
+    assert_eq!(observations.counts(), (0, 1, 0));
+    assert_eq!(observations.max_elapsed_ns(), budget + 1);
+
+    // The uncertainty bound must not change the raw clock watermark.
+    let next = 100 + budget - 1;
+    observations.record_with_uncertainty(kind, next, next + 1, 1, 1);
+    assert_eq!(observations.counts(), (1, 1, 0));
+    observations.record_with_uncertainty(kind, next + 1, next + 2, u64::MAX, 1);
+    assert_eq!(observations.counts(), (1, 1, 1));
+    assert_eq!(observations.max_elapsed_ns(), budget + 1);
 }

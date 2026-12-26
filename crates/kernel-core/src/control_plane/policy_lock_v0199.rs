@@ -282,6 +282,21 @@ impl CompletedSectionObservations {
     }
 
     pub fn record(&mut self, kind: SectionKind, start_ns: u64, end_ns: u64) {
+        self.record_with_uncertainty(kind, start_ns, end_ns, 0, 0);
+    }
+
+    /// Record a completed interval whose endpoint errors have already been
+    /// qualified by the owner. Classify the conservative upper duration
+    /// (delta + both errors), while retaining the raw monotonic watermark.
+    /// An unrepresentable bound is unmeasured, not an in-budget observation.
+    pub fn record_with_uncertainty(
+        &mut self,
+        kind: SectionKind,
+        start_ns: u64,
+        end_ns: u64,
+        start_error_ns: u64,
+        end_error_ns: u64,
+    ) {
         let valid = start_ns >= self.last_ns && end_ns >= start_ns;
         // Keep the observed high-water mark even when the interval is invalid.
         self.last_ns = self.last_ns.max(start_ns).max(end_ns);
@@ -289,7 +304,13 @@ impl CompletedSectionObservations {
             self.unmeasured = self.unmeasured.saturating_add(1);
             return;
         }
-        let elapsed_ns = end_ns - start_ns;
+        let Some(elapsed_ns) = (end_ns - start_ns)
+            .checked_add(start_error_ns)
+            .and_then(|ns| ns.checked_add(end_error_ns))
+        else {
+            self.record_unmeasured();
+            return;
+        };
         self.max_elapsed_ns = self.max_elapsed_ns.max(elapsed_ns);
         if elapsed_ns > kind.budget_ns() {
             self.overruns = self.overruns.saturating_add(1);

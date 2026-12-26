@@ -308,8 +308,9 @@ class F04WaitEnrollDefaultPathEvidence(unittest.TestCase):
                 offsets,
                 "Objects::receive does not call %s" % helper,
             )
+            receiver = "staged_wait." if helper == "acknowledge_and_retire" else ".wait."
             self.assertIn(
-                ".wait." + helper + "(",
+                receiver + helper + "(",
                 compact,
                 "call does not go through the route wait bridge: %s" % helper,
             )

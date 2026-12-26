@@ -10,7 +10,7 @@
 
 use super::{
     BOOT, CALLER_NONE, CTRL_EPOCH, PLAN_SEQ, PLAN_VERSION, TIMER_IRQ, VECTOR_CALLER, binding, cpu,
-    evidence, gic, now_ns, report, timer,
+    evidence, gic, report, timer,
 };
 use core::{
     arch::asm,
@@ -23,6 +23,9 @@ use cyxia_kernel_core::control_plane::{
     apply_work_v1::ApplyWorkV1,
     policy_lock_v0199::{CompletedSectionObservations, IrqOffTiming, SectionKind},
 };
+
+#[cfg(not(feature = "v040-time-quality-candidate"))]
+use super::now_ns;
 
 static mut OBSERVATIONS: CompletedSectionObservations = CompletedSectionObservations::new();
 
@@ -286,12 +289,14 @@ fn with_observations<R>(f: impl FnOnce(&mut CompletedSectionObservations) -> R) 
 /// adapter. Only a pair of `Bounded` reads in one domain/generation counts
 /// as a measured observation; `TimeQuality::Unknown` (the only quality this
 /// platform exposes) goes to the existing `unmeasured` bucket and is never
-/// reported as in budget. No syscall, ABI or default-path behavior changes.
+/// reported as in budget. The qualified samples themselves supply the interval,\n/// including both endpoint error bounds; no second clock read is substituted.\n/// No syscall, ABI or default-path behavior changes.
 pub(super) fn metered<T>(f: impl FnOnce() -> T) -> T {
     #[cfg(feature = "v040-time-quality-candidate")]
     let start_quality = super::role_loader::read_clock_quality_v3();
+    #[cfg(not(feature = "v040-time-quality-candidate"))]
     let start_ns = now_ns();
     let out = f();
+    #[cfg(not(feature = "v040-time-quality-candidate"))]
     let end_ns = now_ns();
     #[cfg(feature = "v040-time-quality-candidate")]
     let end_quality = super::role_loader::read_clock_quality_v3();
@@ -299,8 +304,15 @@ pub(super) fn metered<T>(f: impl FnOnce() -> T) -> T {
         #[cfg(feature = "v040-time-quality-candidate")]
         if let (Ok(start), Ok(end)) = (&start_quality, &end_quality)
             && start.bounds_interval_with(end)
+            && let (Some(start_error), Some(end_error)) = (start.error_ns(), end.error_ns())
         {
-            m.record(SectionKind::EffectiveWork, start_ns, end_ns);
+            m.record_with_uncertainty(
+                SectionKind::EffectiveWork,
+                start.time_ns(),
+                end.time_ns(),
+                start_error,
+                end_error,
+            );
         } else {
             m.record_unmeasured();
         }

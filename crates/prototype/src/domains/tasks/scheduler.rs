@@ -2309,6 +2309,11 @@ impl Scheduler {
         while requested != 0 {
             let cpu = requested.trailing_zeros() as usize;
             self.check_recovery_floor(cpu, layout.generation)?;
+            // The external roster is a snapshot. Preserve the local
+            // scheduler's quarantine until its exact recovery is accepted.
+            if self.cpus[cpu].quarantine_generation != 0 {
+                return Err(Error::NotReady);
+            }
             requested &= requested - 1;
         }
         self.threads[i]

@@ -564,9 +564,12 @@ class ChromiumNativeVmTests(unittest.TestCase):
 
     def test_negative_control_unmap_expired_continuation_is_detected(self):
         source = harness_source()
-        original = "let expired = || check_deadline\n            && deadline_ns.is_none_or(|deadline| now_ns() >= deadline);"
-        self.assertEqual(source.count(original), 1)
-        result = execute(source.replace(original, "let expired = || false;"),
+        # rustfmt may wrap this exact expression across lines. Keep a strict
+        # one-match check, and mutate only the original deadline condition.
+        expired = r"let expired = \|\| check_deadline\s*&&\s*deadline_ns\.is_none_or\(\|deadline\| now_ns\(\) >= deadline\);"
+        mutated, count = re.subn(expired, "let expired = || false;", source)
+        self.assertEqual(count, 1)
+        result = execute(mutated,
                          "negative-unmap-expired-continuation", ("--exact",
                          "production::tests::linux_unmap_expired_deadline_has_no_new_effects_and_fresh_resume_progresses"))
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
