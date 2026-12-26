@@ -144,7 +144,10 @@ impl Store {
             self.release_batch()?;
         }
         if size > old {
-            self.clear_range(handle, old, size)?;
+            // New pages were fully zeroed on redemption. Only the old
+            // partial page may contain writes from a page-rounded alias.
+            let old_end = old.div_ceil(PAGE_SIZE) * PAGE_SIZE;
+            self.clear_range(handle, old, size.min(old_end))?;
         }
         // A future grow must not reveal bytes formerly beyond a shrunken EOF.
         if size < old && !size.is_multiple_of(PAGE_SIZE) {

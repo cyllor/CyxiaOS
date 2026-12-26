@@ -7,8 +7,9 @@
 //! still use the legacy CPU0 mask and CPU0 gates; that remaining blocker is
 //! pinned below. Round 17 adds a default-off `unified-cpu-pool` candidate that
 //! places a validated member by its own `cpu_mask` against the executing CPU;
-//! the default build keeps the exact CPU0 gate. Design remains Proposed and
-//! runtime remains NOT_RUN.
+//! the signed role-handoff profile now uses the same coarse placement check.
+//! Both retain CPU0 ownership of mutable tables; the legacy profile keeps its
+//! exact CPU0 mask. This host contract is not R7.12 runtime acceptance.
 
 use cyxia_kernel_core::control_plane::{
     Error, Identity,
@@ -70,7 +71,7 @@ fn membership_candidate_is_not_wired_into_boot_or_control_paths() {
             "{name} must not use the unwired single control CPU candidate"
         );
     }
-    // The default boot/control gates stay CPU0-only, as the remaining blockers
+    // The boot and legacy control gates stay CPU0-only, as the remaining blockers
     // recorded in docs/implementation/v040-r12-membership-round16-20261226.md.
     assert!(ROLE_LOADER.contains("cpu_mask: profile::CONTROL_MASK"));
     assert!(ROLE_LOADER.contains("LifecycleBinding::new(member, asid, syscall_abi)"));
@@ -107,24 +108,31 @@ fn round17_candidate_uses_membership_mask_while_default_cpu0_gates_stay() {
     assert!(ROLE_LOADER.contains(
         "#[cfg(feature = \"unified-cpu-pool\")]\n    if !ControlCpuMembership::REQUIRED_ONLINE.admits_cpu(member.cpu_mask, cpu)"
     ));
-    // The same membership test also covers signed handoff builds. Even
-    // then, only the control CPU may own the resident dispatch tables.
-    let membership = r#"any(feature = "unified-cpu-pool", all(feature = "v040-role-handoff", cyxia_business_package, cyxia_startup_catalog))"#;
-    let candidate = SIGNED_CONTROL
-        .split_once(&format!("#[cfg({membership})]\nfn control_cpu_admitted("))
+    // The signed role-handoff profile shares the existing membership gate.
+    // Neither feature transfers the resident's mutable control tables.
+    assert!(SIGNED_CONTROL.contains(concat!(
+        "#[cfg(any(feature = \"unified-cpu-pool\", all(feature = \"v040-role-handoff\", ",
+        "cyxia_business_package, cyxia_startup_catalog)))]\n",
+        "fn control_cpu_admitted(member: &NativeRole) -> bool {\n",
+        "    cpu::registered_slot().is_some_and(|cpu| {\n",
+        "        cpu == CONTROL_CPU && ControlCpuMembership::REQUIRED_ONLINE",
+        ".admits_cpu(member.cpu_mask, cpu)"
+    )));
+    // The complementary legacy profile still compiles the exact CPU0 gate.
+    assert!(SIGNED_CONTROL.contains(concat!(
+        "#[cfg(not(any(feature = \"unified-cpu-pool\", all(feature = \"v040-role-handoff\", ",
+        "cyxia_business_package, cyxia_startup_catalog))))]\n",
+        "fn control_cpu_admitted(member: &NativeRole) -> bool {\n",
+        "    cpu::registered_slot() == Some(CONTROL_CPU) && member.cpu_mask == CONTROL_MASK"
+    )));
+    let authorized = SIGNED_CONTROL
+        .split_once("fn authorized(")
         .unwrap()
         .1
-        .split_once("\n}")
+        .split_once("match operation")
         .unwrap()
         .0;
-    assert!(candidate.contains(
-        "cpu == CONTROL_CPU && ControlCpuMembership::REQUIRED_ONLINE.admits_cpu(member.cpu_mask, cpu)"
-    ));
-    assert!(SIGNED_CONTROL.contains(&format!(
-        "#[cfg(not({membership}))]\nfn control_cpu_admitted("
-    )));
-    // The default build still compiles the exact legacy CPU0 gate.
-    assert!(SIGNED_CONTROL.contains("member.cpu_mask == CONTROL_MASK"));
+    assert!(authorized.contains("|| !control_cpu_admitted(member)"));
     assert!(ROLE_LOADER.contains(
         "    if cpu != profile::CONTROL_CPU || ROLES.get(index) != Some(&member.role) {"
     ));

@@ -20,6 +20,7 @@
 //! Returned batches are snapshots, not generation-checked authority. The kernel must
 //! serialize these operations with user execution and guard against stale receipts.
 use crate::Errno;
+use crate::page_slots::{BITS, PageSlots};
 pub mod cow;
 mod free_ranges;
 use free_ranges::FreeRanges;
@@ -64,9 +65,6 @@ pub const PAGE_COUNT: usize = cyxia_contracts::user_layout::ImageProfile::FullOs
     .heap_pages;
 const _: () = assert!(PAGE_COUNT < u16::MAX as usize && PAGE_COUNT.is_multiple_of(512));
 const UNMAPPED: u16 = u16::MAX;
-const SLOT_WORD_BITS: usize = u64::BITS as usize;
-const SLOT_WORDS: usize = PAGE_COUNT / SLOT_WORD_BITS;
-
 /// Validate an immutable-file snapshot and return the bytes in its mapped pages.
 /// The caller zeroes whole pages before copying and applies the final permissions.
 pub fn immutable_snapshot_bytes(
@@ -209,9 +207,7 @@ pub struct Vm {
     slots: [u16; VIRTUAL_PAGES],
     protections: [u8; VIRTUAL_PAGES],
     may_write: [bool; VIRTUAL_PAGES],
-    physical_in_use: [u64; SLOT_WORDS],
-    // All words below this cursor are full. Unmapping can reopen any word.
-    first_free_word: usize,
+    physical_in_use: PageSlots<{ PAGE_COUNT / BITS }>,
     virtual_free: FreeRanges,
     used: usize,
 }
@@ -228,8 +224,7 @@ impl Vm {
             slots: [UNMAPPED; VIRTUAL_PAGES],
             protections: [0; VIRTUAL_PAGES],
             may_write: [false; VIRTUAL_PAGES],
-            physical_in_use: [0; SLOT_WORDS],
-            first_free_word: 0,
+            physical_in_use: PageSlots::new(),
             virtual_free: FreeRanges::new(),
             used: 0,
         }
@@ -425,37 +420,12 @@ impl Vm {
         page_count: usize,
         batch: &mut PageBatch,
     ) -> Result<(), Errno> {
-        let mut selected = 0;
-        'select: for (word, &in_use) in self
-            .physical_in_use
-            .iter()
-            .enumerate()
-            .skip(self.first_free_word)
-        {
-            let mut free = !in_use;
-            while free != 0 {
-                let slot = word * SLOT_WORD_BITS + free.trailing_zeros() as usize;
-                batch.slots[selected] = slot as u16;
-                selected += 1;
-                if selected == page_count {
-                    break 'select;
-                }
-                free &= free - 1;
-            }
-        }
-        // Keep this method failure-atomic even if internal accounting changes later.
-        if selected != page_count {
-            return Err(Errno::Nomem);
-        }
+        self.physical_in_use
+            .select(PAGE_COUNT, &mut batch.slots[..page_count])?;
         self.slots[first..first + page_count].copy_from_slice(&batch.slots[..page_count]);
         self.protections[first..first + page_count].fill(3);
         self.may_write[first..first + page_count].fill(true);
-        for &slot in &batch.slots[..page_count] {
-            let slot = usize::from(slot);
-            self.physical_in_use[slot / SLOT_WORD_BITS] |= 1 << (slot % SLOT_WORD_BITS);
-        }
-        let last_word = usize::from(batch.slots[page_count - 1]) / SLOT_WORD_BITS;
-        self.first_free_word = last_word + usize::from(self.physical_in_use[last_word] == u64::MAX);
+        self.physical_in_use.commit(&batch.slots[..page_count]);
         self.virtual_free.refresh(&self.slots, first, page_count);
         self.used += page_count;
         batch.start = BASE + (first * PAGE_SIZE) as u64;
@@ -504,12 +474,7 @@ impl Vm {
         self.slots[range.clone()].fill(UNMAPPED);
         self.protections[range.clone()].fill(0);
         self.may_write[range].fill(false);
-        for &slot in &batch.slots[..page_count] {
-            let slot = usize::from(slot);
-            let word = slot / SLOT_WORD_BITS;
-            self.physical_in_use[word] &= !(1 << (slot % SLOT_WORD_BITS));
-            self.first_free_word = self.first_free_word.min(word);
-        }
+        self.physical_in_use.release(&batch.slots[..page_count]);
         self.virtual_free.refresh(&self.slots, first, page_count);
         self.used -= page_count;
         batch.start = start;
@@ -1036,7 +1001,7 @@ mod tests {
                 .unwrap();
         }
         let before = vm.slots;
-        let physical_before = vm.physical_in_use;
+        let physical_before = vm.physical_in_use.clone();
         assert_eq!(vm.allocate(2), Err(Errno::Nomem));
         assert_eq!(vm.slots, before);
         assert_eq!(vm.physical_in_use, physical_before);
@@ -1062,7 +1027,7 @@ mod tests {
         vm.allocate(4).unwrap();
         vm.unmap(BASE + 2 * PAGE_SIZE as u64, 1).unwrap();
         let before = vm.slots;
-        let physical_before = vm.physical_in_use;
+        let physical_before = vm.physical_in_use.clone();
         assert_eq!(vm.unmap(BASE, 4), Err(Errno::Fault));
         assert_eq!(vm.slots, before);
         assert_eq!(vm.physical_in_use, physical_before);
@@ -1204,8 +1169,7 @@ mod tests {
                 }
             }
             for (slot, used) in seen.iter().enumerate() {
-                let mask = 1 << (slot % SLOT_WORD_BITS);
-                assert_eq!(*used, vm.physical_in_use[slot / SLOT_WORD_BITS] & mask != 0);
+                assert_eq!(*used, vm.physical_in_use.contains(slot));
             }
             assert_eq!(seen.iter().filter(|used| **used).count(), vm.used());
             for i in 0..PAGE_COUNT {

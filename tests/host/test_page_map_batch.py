@@ -218,6 +218,7 @@ pub fn run(owner: u64, physical: u64, pages: u64, old: u64, new: u64) -> u64 {
         helper = ROOT / "crates/arch-x86_64/src/code_permissions.rs"
     files['code-permissions.rs'] = helper.read_text()
     files['user-layout.rs'] = (ROOT / 'crates/contracts/src/user_layout.rs').read_text()
+    files['page_slots.rs'] = (ROOT / 'crates/posix/src/page_slots.rs').read_text()
     files['vm.rs'] = (ROOT / 'crates/posix/src/vm.rs').read_text()
     # The fixture loads vm.rs through #[path], which resolves its child here.
     files['free_ranges.rs'] = (ROOT / 'crates/posix/src/vm/free_ranges.rs').read_text()
@@ -242,11 +243,14 @@ pub fn run(owner: u64, physical: u64, pages: u64, old: u64, new: u64) -> u64 {
         heap_unmap += '\n' + function(heap, signature)
     heap_unmap = heap_unmap.replace('#[cfg(feature = "full-os")]', '#[cfg(all())]')
     heap_unmap = heap_unmap.replace('#[cfg(not(feature = "full-os"))]', '#[cfg(any())]')
+    shared_unmap = function(shared, '    fn unmap_with_revoke(')
+    shared_clear_entries = function(shared, '    fn clear_entries(')
+    extracted['shared_unmap_with_revoke'] = shared_unmap
+    extracted['shared_clear_entries'] = shared_clear_entries
     files['revoke-order.rs'] = ((HERE / 'page_mapping_revoke_cases.rs').read_text()
         .replace('// @HEAP_LIMITS@', heap_limits)
         .replace('// @HEAP_UNMAP@', heap_unmap)
-        .replace('// @SHARED_UNMAP@', function(shared, '    fn clear_entries(')
-                 + '\n' + function(shared, '    fn unmap_with_revoke(')))
+        .replace('// @SHARED_UNMAP@', shared_unmap + '\n' + shared_clear_entries))
     files["transactions.rs"] = '''#![allow(dead_code)]
 extern crate self as cyxia_arch_x86_64;
 extern crate self as cyxia_posix;
@@ -261,6 +265,7 @@ pub struct PhysAddr(pub u64);
 pub mod usermem;
 #[path = "user-layout.rs"]
 pub mod user_layout;
+mod page_slots;
 #[path = "vm.rs"]
 pub mod vm;
 #[path = "shared-metadata.rs"]
@@ -426,6 +431,18 @@ class RuntimeBatchResultTests(unittest.TestCase):
         self.assertEqual(identity["extracted_sha256"]["runtime_cpus"], digest(alias))
         self.assertIn(capacity, files["transactions.rs"])
         self.assertIn(alias, files["runtime-fixture.rs"])
+
+    def test_shared_revoke_projection_binds_actual_clear_entries(self):
+        files, identity = production_files()
+        shared = (ROOT / 'kernel/src/desktop/user/shared_memory.rs').read_text()
+        generated = files['revoke-order.rs']
+        for signature, label in (('    fn unmap_with_revoke(', 'shared_unmap_with_revoke'),
+                                 ('    fn clear_entries(', 'shared_clear_entries')):
+            body = function(shared, signature)
+            self.assertEqual(identity['extracted_sha256'][label], digest(body))
+            self.assertEqual(generated.count(body), 1)
+        self.assertIn('self.clear_entries(m);', generated)
+        self.assertNotIn('// @SHARED_UNMAP@', generated)
 
     def test_exact_count_rejects_partial_extra_and_ambiguous_results(self):
         good = ("running 72 tests\n"
