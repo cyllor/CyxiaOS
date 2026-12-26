@@ -13,6 +13,9 @@ pub const SOCK_STREAM: u32 = 1;
 pub const SOCK_DGRAM: u32 = 2;
 pub const SOCK_RAW: u32 = 3;
 /// Table bound; `new` clamps the boot limit to it.
+#[cfg(feature = "fusion-chromium-internet")]
+pub const MAX_INET_ENDPOINTS: usize = 96;
+#[cfg(not(feature = "fusion-chromium-internet"))]
 pub const MAX_INET_ENDPOINTS: usize = 32;
 
 /// Backend connection identity; meaningful only to the backend.

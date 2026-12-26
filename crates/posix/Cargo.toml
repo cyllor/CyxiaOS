@@ -29,6 +29,7 @@ full-os = ["large-memory", "cyxia-ai-fs/full-os"]
 # full-os builds are unchanged because this feature is opt-in and new.
 cosmic-session = ["full-os"]
 fusion-display-64m = ["browser-wayland-session", "cosmic-session"]
+fusion-chromium-internet = ["fusion-display-64m"]
 # Versioned applet FD/object metadata; old large-memory/full-os/session limits remain.
 cosmic-applets-v1 = ["cosmic-session"]
 cosmic-notifications-applet-v1 = ["cosmic-applets-v1"]

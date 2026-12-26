@@ -36,6 +36,9 @@ pub(crate) const RESERVED_TASK_IDS: core::ops::Range<u32> = {
 };
 #[path = "browser_start/process.rs"]
 mod process;
+#[cfg(feature = "fusion-chromium-internet")]
+#[path = "browser_start/renderer_bank.rs"]
+mod renderer_bank;
 #[path = "browser_start/scratch.rs"]
 mod scratch;
 #[path = "browser_start/shm.rs"]
@@ -107,6 +110,10 @@ fn stop(code: u64, a: u64, b: u64) -> ! {
 // Only CPU0 has a workload. Secondary CPUs remain parked from initial CPU_ON.
 // These are private static TTBR1 Stage-1 leaves on this board.
 fn direct(pa: u64) -> *mut u64 {
+    #[cfg(feature = "fusion-chromium-internet")]
+    if renderer_bank::RANGE.contains(&pa) {
+        return renderer_bank::leaf(pa);
+    }
     assert!(pa >= PRIVATE && pa < END && pa % PAGE == 0);
     crate::machine::kernel_address::direct_leaf(pa)
 }
@@ -160,6 +167,8 @@ pub(super) fn run(
         }
     }
     report("V5_BOOT", MEDIA, PRIVATE, END);
+    #[cfg(feature = "fusion-chromium-internet")]
+    renderer_bank::install();
     seal_medium(info);
     let mut image = match media::Media::open() {
         Ok(s) => s,

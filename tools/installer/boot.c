@@ -87,9 +87,20 @@ Status efi_main(void *image, System *sys) {
         SAY("CyxiaOS: kernel load range unavailable.\r\n");
         return fail(sys, EFI_ERROR(9));
     }
+#if defined(FUSION_COSMIC) && defined(FUSION_CHROMIUM_INTERNET)
+    // Dedicated non-overlapping private banks for four renderers.
+    uint64_t renderer_base = 0x158000000ULL;
+    if (boot->allocate_pages(2, 2, 4 * 40960, &renderer_base)) {
+        SAY("CyxiaOS: renderer memory unavailable.\r\n");
+        return fail(sys, EFI_ERROR(9));
+    }
+#endif
     boot->set((void *)base, KERNEL_PAGES * 4096ULL, 0);
     boot->copy((void *)base, payload, sizeof(payload));
 #ifdef FUSION_COSMIC
+#ifdef FUSION_CHROMIUM_INTERNET
+    *(uint64_t *)(base + 0xe010) = renderer_base;
+#endif
     if (!cosmic_load(image,sys,base)) {
         SAY("CyxiaOS: offline desktop boot files unavailable or invalid.\r\n");
         return fail(sys,EFI_ERROR(7));

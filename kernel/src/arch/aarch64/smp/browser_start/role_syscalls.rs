@@ -442,8 +442,8 @@ impl Process<'_> {
             129 => Err(-3),
             173 => Ok(match pid {
                 owner::PID => 1,
-                owner::RENDERER if self.ipc.zygote_retired() => 1,
-                owner::RENDERER => owner::CHILD,
+                r if owner::renderer(r) && self.ipc.zygote_retired() => 1,
+                r if owner::renderer(r) => owner::CHILD,
                 _ => owner::PID,
             }),
             _ => return None,

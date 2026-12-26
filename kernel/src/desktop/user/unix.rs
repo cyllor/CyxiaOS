@@ -168,9 +168,16 @@ pub(crate) mod browser_unix {
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     type Files = cyxia_posix::Process<'static>;
     #[cfg(feature = "v0303-browser-wayland-selftest")]
-    static TAKEN: [AtomicBool; 5] = [const { AtomicBool::new(false) }; 5];
+    const OFD_BANKS: usize = if cfg!(feature = "fusion-chromium-internet") {
+        8
+    } else {
+        5
+    };
     #[cfg(feature = "v0303-browser-wayland-selftest")]
-    static mut FILES: [MaybeUninit<Files>; 5] = [const { MaybeUninit::uninit() }; 5];
+    static TAKEN: [AtomicBool; OFD_BANKS] = [const { AtomicBool::new(false) }; OFD_BANKS];
+    #[cfg(feature = "v0303-browser-wayland-selftest")]
+    static mut FILES: [MaybeUninit<Files>; OFD_BANKS] =
+        [const { MaybeUninit::uninit() }; OFD_BANKS];
 
     #[cfg(feature = "v0303-browser-wayland-selftest")]
     pub(crate) fn ofds(

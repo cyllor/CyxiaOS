@@ -11,7 +11,7 @@ use cyxia_posix::unix::Handle;
 const RECEIVED_SNAPSHOT: u64 = u64::MAX;
 
 fn mojo_slot(pid: u64) -> usize {
-    if matches!(pid, owner::CHILD | owner::RENDERER) {
+    if pid == owner::CHILD || owner::renderer(pid) {
         RECEIVED[1] as usize
     } else {
         5
@@ -105,10 +105,9 @@ fn grant(child: &mut Data, parent: &Data, files: [u64; 4]) -> Result<()> {
         browser_unix::close(child_pid, fd.pos).map_err(|_| -115i64)?;
         return Err(error);
     }
-    if matches!(
-        child.owner.pid,
-        owner::GRAPHICS | owner::NETWORK | owner::RENDERER
-    ) && let Err(e) = wstream::pin_mojo(child, fd.pos)
+    if (matches!(child.owner.pid, owner::GRAPHICS | owner::NETWORK)
+        || owner::renderer(child.owner.pid))
+        && let Err(e) = wstream::pin_mojo(child, fd.pos)
     {
         let storage = wstream::abort_files(child);
         let socket = browser_unix::close(child_pid, fd.pos);
@@ -193,7 +192,7 @@ impl Process<'_> {
             }
             if plan.role == 2 {
                 for (n, fd) in child.fd.iter().enumerate() {
-                    if fd.is_some() || self.ipc.renderer_has(n) {
+                    if fd.is_some() || self.ipc.renderer_has(plan.pid, n) {
                         child.excluded[n] = false;
                     }
                 }
@@ -207,15 +206,14 @@ impl Process<'_> {
     }
 
     pub(super) fn abort_wayland_exec(&mut self, child: &mut Data) -> Result<()> {
-        if !matches!(
-            child.owner.pid,
-            owner::NETWORK | owner::GRAPHICS | owner::RENDERER
-        ) || child.owner.mojo_handle().is_some()
+        if !(matches!(child.owner.pid, owner::NETWORK | owner::GRAPHICS)
+            || owner::renderer(child.owner.pid))
+            || child.owner.mojo_handle().is_some()
         {
             return Err(-115);
         }
-        if child.owner.pid == owner::RENDERER {
-            self.ipc.abort_renderer();
+        if owner::renderer(child.owner.pid) {
+            self.ipc.abort_renderer(child.owner.pid);
             for entry in &mut child.fd {
                 if entry.is_some_and(|f| f.index == super::URANDOM) {
                     *entry = None;
@@ -267,6 +265,15 @@ impl Process<'_> {
             })
         {
             return Err(-13);
+        }
+        // The zygote's previous descriptor bank is empty only after all
+        // imported descriptors have been closed by the previous fork.
+        #[cfg(feature = "fusion-chromium-internet")]
+        if child.wl.is_some() {
+            if child.fd.iter().flatten().any(|f| f.index == wstream::MEMFD) {
+                return Err(-13);
+            }
+            wstream::finish(child)?;
         }
         grant(child, self.p, offer.files)?;
         let n = match offer.enqueue(mojo) {

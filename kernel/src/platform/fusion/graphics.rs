@@ -32,6 +32,13 @@ pub fn trace(line: &[u8]) -> bool {
             b"V5_GC_DISCARD",
             b"V5_EXIT_BY",
             b"V5_ROLE_EXIT",
+            b"V5_ROLE_REFUSED",
+            b"V5_ROLE_DENIED",
+            b"V5_ROLE_COMMIT",
+            b"V5_NET_FAIL",
+            b"V5_FORK_SENT",
+            b"V5_FORK_RECEIVED",
+            b"V5_FORK_ERROR",
             b"V5_OBSERVATION_END",
             b"MMAP_DENIED",
             b"V5_WL_DENY",
@@ -268,11 +275,14 @@ pub fn poll() {
         START.store(true, Release)
     }
     let events = unsafe { &mut *core::ptr::addr_of_mut!(EVENTS) };
-    if (x, y, down) != (h.x, h.y, h.down) {
+    if (x, y, down) != (h.x, h.y, h.down) || h.wheel != [0, 0] {
         for (kind, code, value) in [
             (2, 0, h.x as i32 - x as i32),
             (2, 1, h.y as i32 - y as i32),
             (1, 272, h.down as i32),
+            // COSMIC converts evdev wheel detents to Wayland v120 units.
+            (2, 8, i32::from(h.wheel[0])),
+            (2, 6, i32::from(h.wheel[1])),
         ] {
             if (kind == 2 && value != 0) || (kind == 1 && h.down != down) {
                 let _ = events.push(1, InputEvent { kind, code, value });

@@ -14,7 +14,7 @@ pub(in super::super) struct Broker {
 }
 
 pub(super) fn role(pid: u64) -> bool {
-    matches!(pid, owner::GRAPHICS | owner::NETWORK | owner::RENDERER)
+    (matches!(pid, owner::GRAPHICS | owner::NETWORK) || owner::renderer(pid))
 }
 
 pub(super) fn socket(files: &cyxia_posix::Process<'_>, raw: u64) -> Option<i32> {
@@ -54,7 +54,7 @@ impl Process<'_> {
         // pair[0] when referring the compositor's thread-local node.
         // Keep the backend grants directed to side 1 for both protocols.
         let referral = cfg!(feature = "v0303-browser-wayland-chrome-selftest")
-            && self.p.owner.pid == owner::RENDERER
+            && owner::renderer(self.p.owner.pid)
             && slot == 1;
         let (local_fd, remote_fd) = if referral { (y, x) } else { (x, y) };
         self.writable(out, 8)?;

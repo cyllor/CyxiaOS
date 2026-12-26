@@ -28,7 +28,21 @@ const LIMITS: [usize; ROOTS] = [TOTAL / 2; ROOTS];
 const LIMITS: [usize; ROOTS] = [5632, 3072, 3840, 3840, TOTAL - 16384];
 // The full Chrome trial carves 16 MiB out of the otherwise idle network
 // reservation for the browser's private profile. No VM maps this region.
-#[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
+#[cfg(feature = "fusion-chromium-internet")]
+const LIMITS: [usize; ROOTS] = [
+    32768,
+    6144,
+    8192,
+    6144,
+    renderer_bank::PAGES,
+    renderer_bank::PAGES,
+    renderer_bank::PAGES,
+    renderer_bank::PAGES,
+];
+#[cfg(all(
+    feature = "v0303-browser-wayland-chrome-selftest",
+    not(feature = "fusion-chromium-internet")
+))]
 const LIMITS: [usize; ROOTS] = [20480, 6144, 6144, 4096, TOTAL - 36864];
 const FRAMES: usize = {
     let mut i = 0;
@@ -39,7 +53,9 @@ const FRAMES: usize = {
         if LIMITS[i] > largest {
             largest = LIMITS[i];
         }
-        reserved += LIMITS[i];
+        if !cfg!(feature = "fusion-chromium-internet") || i < 4 {
+            reserved += LIMITS[i];
+        }
         i += 1;
     }
     assert!(reserved <= TOTAL);
@@ -182,10 +198,11 @@ impl Vm {
     }
     fn display_frame(&self, pa: u64) -> bool {
         #[cfg(feature = "v0303-browser-wayland-selftest")]
-        if matches!(
+        if (matches!(
             owner::ACTORS[self.index],
-            owner::PID | owner::GRAPHICS | owner::NETWORK | owner::RENDERER
-        ) && (PRIVATE - DISPLAY_BYTES..PRIVATE).contains(&pa)
+            owner::PID | owner::GRAPHICS | owner::NETWORK
+        ) || owner::renderer(owner::ACTORS[self.index]))
+            && (PRIVATE - DISPLAY_BYTES..PRIVATE).contains(&pa)
         {
             return true;
         }
@@ -193,6 +210,11 @@ impl Vm {
         false
     }
     fn pool(&self) -> u64 {
+        #[cfg(feature = "fusion-chromium-internet")]
+        if self.index >= 4 {
+            return renderer_bank::RANGE.start
+                + ((self.index - 4) * renderer_bank::PAGES) as u64 * PAGE;
+        }
         PRIVATE + LIMITS[..self.index].iter().sum::<usize>() as u64 * PAGE
     }
     #[cfg(feature = "v0303-browser-wayland-selftest")]
@@ -561,10 +583,9 @@ impl Vm {
             // A non-browser RAM VMA can only originate from a read-only
             // Store::import_from grant validated at mmap. Zygote is a courier.
             #[cfg(feature = "v0303-browser-wayland-selftest")]
-            let granted = matches!(
-                owner::ACTORS[self.index],
-                owner::GRAPHICS | owner::NETWORK | owner::RENDERER
-            ) && a.file_map
+            let granted = (matches!(owner::ACTORS[self.index], owner::GRAPHICS | owner::NETWORK)
+                || owner::renderer(owner::ACTORS[self.index]))
+                && a.file_map
                 && a.readonly
                 && a.prot & 6 == 0;
             #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
@@ -676,7 +697,7 @@ impl Vm {
             return Err(-13);
         }
         if owner::ACTORS[self.index] != owner::CHILD
-            || owner::ACTORS[child.index] != owner::RENDERER
+            || !owner::renderer(owner::ACTORS[child.index])
             || child.count != 0
             || child.next != 0
             || child.tables != 1

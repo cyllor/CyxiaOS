@@ -512,10 +512,9 @@ impl Process<'_> {
                 let f = self.get(fd)?;
                 #[cfg(feature = "v0303-browser-wayland-selftest")]
                 if self.p.owner.pid != owner::PID
-                    && (!matches!(
-                        self.p.owner.pid,
-                        owner::GRAPHICS | owner::NETWORK | owner::RENDERER
-                    ) || !self.p.store.granted(idx)
+                    && (!(matches!(self.p.owner.pid, owner::GRAPHICS | owner::NETWORK)
+                        || owner::renderer(self.p.owner.pid))
+                        || !self.p.store.granted(idx)
                         || f.flags & 3 != 0
                         || p & 6 != 0)
                 {
@@ -637,7 +636,11 @@ impl Process<'_> {
         }
         #[cfg(feature = "v0303-browser-wayland-selftest")]
         if get(40) != 0 {
-            return self.wayland_fork_message(fd, get(16), get(32), get(40));
+            let result = self.wayland_fork_message(fd, get(16), get(32), get(40));
+            if let Err(e) = result {
+                report("V5_FORK_ERROR", self.p.owner.pid, fd, e.unsigned_abs());
+            }
+            return result;
         }
         #[cfg(not(feature = "v0303-browser-wayland-selftest"))]
         if get(40) != 0 {
@@ -1804,8 +1807,7 @@ fn prepare(
             feature = "v0303-browser-wayland-selftest",
             feature = "v0303-browser-wayland-chrome-selftest"
         ))]
-        // The trial admits one renderer. Reserve it for the requested page,
-        // otherwise speculative toolbar WebUI consumes the slot at startup.
+        // Keep speculative toolbar WebUI from consuming a renderer at startup.
         #[cfg(not(feature = "fusion-chromium-internet"))]
         b"--disable-features=ConditionallySkipGpuChannelFlush,SpareRendererForSitePerProcess,AudioServiceOutOfProcess,PassHistogramSharedMemoryOnLaunch,PreloadTopChromeWebUI",
         // Fusion trial only: request interpreter execution to limit V8
@@ -1830,6 +1832,14 @@ fn prepare(
         b"--disable-quic",
         #[cfg(feature = "fusion-chromium-internet")]
         b"--num-raster-threads=1",
+        // Encourage reuse while allowing Chromium to isolate different sites.
+        #[cfg(feature = "fusion-chromium-internet")]
+        b"--renderer-process-limit=1",
+        // Reserve the bounded fork slots for pages, not background extensions.
+        #[cfg(feature = "fusion-chromium-internet")]
+        b"--disable-extensions",
+        #[cfg(feature = "fusion-chromium-internet")]
+        b"--disable-component-extensions-with-background-pages",
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
         b"--window-size=800,560",
         #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]

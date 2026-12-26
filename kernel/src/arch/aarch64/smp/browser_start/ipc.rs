@@ -214,6 +214,16 @@ impl Channels {
             self.pipes.close(self.actor, w).map_err(errno)?
         }
         self.ends[self.selected][fd as usize] = how.map(|_| e);
+        // Retain the oracle write guard until the zygote closes its copy.
+        #[cfg(feature = "fusion-chromium-internet")]
+        if self.selected == 1
+            && fd == RECEIVED[0]
+            && how.is_none()
+            && self.pending.is_some_and(|t| t.delivered)
+        {
+            self.pending = None;
+            self.fork_args.fill(0);
+        }
         Ok(0)
     }
     pub(super) fn poll(&self, fd: u64) -> Result<u16> {
@@ -264,7 +274,7 @@ impl Channels {
     pub(super) fn write(&mut self, fd: u64, data: &[u8]) -> Result<u64> {
         let e = self.end(fd)?;
         #[cfg(feature = "v0303-browser-wayland-selftest")]
-        if self.actor != super::owner::RENDERER as u32
+        if !super::owner::renderer(self.actor.into())
             && self.pending.is_some_and(|t| t.oracle.writer == e.writer)
         {
             return Err(-13); // PID-oracle messages originate only in the renderer.
@@ -639,7 +649,7 @@ impl Channels {
         let [oracle, read, write] = plan.handshake;
         if self.selected != 1
             || !t.delivered
-            || plan.pid != super::owner::RENDERER
+            || !super::owner::renderer(plan.pid)
             || t.mojo != plan.mojo
             || plan.files != RECEIVED[1..]
             || oracle != RECEIVED[0]
@@ -669,25 +679,23 @@ impl Channels {
     pub(super) fn install_renderer(&mut self, plan: &super::owner::ExecPlan<'_>) -> Result<()> {
         self.check_renderer(plan)?;
         let [oracle, read, _] = plan.handshake;
-        if self.ends[4].iter().any(Option::is_some) {
+        let index = 4 + super::owner::renderer_slot(plan.pid).ok_or(-13i64)?;
+        if self.ends[index].iter().any(Option::is_some) {
             return Err(-13);
         }
         for fd in [4, oracle, read] {
             let end = self.end(fd)?;
             for handle in [end.reader, end.writer].into_iter().flatten() {
-                if let Err(e) = self
-                    .pipes
-                    .share(self.actor, handle, super::owner::RENDERER as u32)
-                {
-                    self.abort_renderer();
+                if let Err(e) = self.pipes.share(self.actor, handle, plan.pid as u32) {
+                    self.abort_renderer(plan.pid);
                     return Err(errno(e));
                 }
             }
-            self.ends[4][fd as usize] = Some(end);
+            self.ends[index][fd as usize] = Some(end);
         }
         // Chromium closes its inherited Zygote control number on return.
         // Preserve only a shut-down descriptor. No control pipe is shared.
-        self.ends[4][3] = Some(End {
+        self.ends[index][3] = Some(End {
             reader: None,
             writer: None,
             cloexec: false,
@@ -696,11 +704,16 @@ impl Channels {
         });
         Ok(())
     }
-    pub(super) fn renderer_has(&self, fd: usize) -> bool {
-        self.ends[4].get(fd).is_some_and(Option::is_some)
+    pub(super) fn renderer_has(&self, pid: u64, fd: usize) -> bool {
+        let Some(slot) = super::owner::renderer_slot(pid) else {
+            return false;
+        };
+        self.ends[4 + slot].get(fd).is_some_and(Option::is_some)
     }
-    pub(super) fn abort_renderer(&mut self) {
-        self.pipes.close_owner(super::owner::RENDERER as u32);
-        self.ends[4].fill(None);
+    pub(super) fn abort_renderer(&mut self, pid: u64) {
+        if let Some(slot) = super::owner::renderer_slot(pid) {
+            self.pipes.close_owner(pid as u32);
+            self.ends[4 + slot].fill(None);
+        }
     }
 }

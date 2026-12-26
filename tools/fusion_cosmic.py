@@ -14,6 +14,9 @@ import fusion_chromium as chromium
 from doctor import ROOT, TARGET
 
 BASE = 0x180000000
+# Same ARM64 catalog as the offline fixture with the wheel-capable
+# cosmic-comp.elf built from the 079fe4c9 native pointer dispatch patch.
+WHEEL_CATALOG = '467eefaa58b993cd898b693d95bdbdc3ab789f14bd73ab7e6679da7716537e4a'
 BOOTS = 32
 SECTORS = 1536 * 2048
 
@@ -66,8 +69,11 @@ def start_url(host, internet):
 def build(catalog, bridge=False, internet=False, start_host=None):
     from ci_chromium_desktop import tree_digest
     pin = json.loads(Path(__file__).with_name('ci_chromium_desktop.json').read_text())
-    if tree_digest(catalog) != pin['catalog']:
+    digest = tree_digest(catalog)
+    if digest not in (pin['catalog'], WHEEL_CATALOG):
         raise ValueError('unexpected offline COSMIC catalog')
+    if digest != WHEEL_CATALOG:
+        print('Legacy COSMIC catalog: wheel input requires the updated ARM64 compositor.')
     target = Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'target/fusion-native')).resolve()
     subprocess.run(['cargo', 'build', '--locked', '--release', '--offline',
                     '--no-default-features', '--features', profile(bridge, internet),
