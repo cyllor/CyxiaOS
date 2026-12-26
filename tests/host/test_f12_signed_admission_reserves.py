@@ -98,8 +98,14 @@ class SignedAdmissionReserves(unittest.TestCase):
         block = prepare.split(anchor, 1)[1].split(end, 1)[0]
         self.assertIn("budget_ns == 0", block)
         supply = SUPPLY.read_text()
-        functions = supply.split("const WINDOW_RESERVE_NS:", 1)[1].split("// The optional CpuRef candidate", 1)[0]
-        source = PREAMBLE + "\nmod completion_supply { const WINDOW_RESERVE_NS:" + functions + "}\n"
+        # A prose marker after these helpers previously pulled unrelated
+        # scheduler routines into this harness when the comment changed.
+        start = supply.index("const WINDOW_RESERVE_NS:")
+        last = supply.index("pub(super) const fn admission_completion_ns(", start)
+        end = supply.index("\n}", last) + 2
+        functions = supply[start:end]
+        self.assertEqual(functions.count("pub(super) const fn admission_"), 3)
+        source = PREAMBLE + "\nmod completion_supply {\n" + functions + "\n}\n"
         source += "fn remaining(budget_ns:u64, slot:usize, epoch:u64, package:&Package) -> Result<u64,Error> { preflight(budget_ns, slot, epoch, package, None) }\n"
         source += "fn preflight(budget_ns:u64, slot:usize, epoch:u64, package:&Package, realtime_contract:Option<Contract>) -> Result<u64,Error> {\n"
         source += block + "\nOk(budget_ns)\n}\n" + TESTS
