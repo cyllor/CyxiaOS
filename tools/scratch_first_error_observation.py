@@ -121,9 +121,13 @@ def capture_scratch_first_error(elf, qmp, capture):
             code, site = samples[0]["code"], samples[0]["site"]
             # scratch_blk records kind * 10 + phase. Code 0 is a layer
             # completion mismatch, otherwise driver Error discriminant + 1.
+            # Only the retained-read completion scan reports driver errors
+            # at phase 5: Busy, Device or Response (sites 15, codes 5/7/8).
             if (site // 10 not in (1, 2, 3) or site % 10 not in (1, 2, 3, 4, 5)
                     or not 0 <= code <= 9
-                    or (code == 0) != (site % 10 == 5)):
+                    or (code == 0 and site % 10 != 5)
+                    or (site % 10 == 5 and code != 0
+                        and (site != 15 or code not in (5, 7, 8)))):
                 evidence["capture_status"] = "UNRECOGNIZED_STABLE_TUPLE_NOT_PROOF"
             else:
                 evidence.update(capture_status="STABLE_NON_AUTHORITATIVE_FIRST_LATCH",

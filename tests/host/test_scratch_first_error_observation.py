@@ -88,6 +88,29 @@ class ScratchFirstErrorControls(unittest.TestCase):
         self.assertEqual(result["capture_status"], "STABLE_NON_AUTHORITATIVE_FIRST_LATCH")
         self.assertTrue(all(x["complete"] and len(x["sha256"]) == 64 for x in result["raw"].values()))
 
+    def test_mismatch_phase_accepts_layer_and_driver_errors(self):
+        # Layer mismatches are reported for read, write and flush. Only the
+        # retained-read scan propagates Busy, Device or Response at phase 5.
+        for code, site in ((0, 15), (0, 25), (0, 35), (5, 15), (7, 15), (8, 15)):
+            with self.subTest(code=code, site=site):
+                sector = 0 if site == 35 else 64
+                expected = {"code": code, "sector": sector, "site": site}
+                result, errors, commands, reads = self.run_capture(values=(code, sector, site) * 2)
+                self.assertEqual(errors, {})
+                self.assertEqual(result["capture_status"], "STABLE_NON_AUTHORITATIVE_FIRST_LATCH")
+                self.assertEqual(result["tuple"], expected)
+                self.assertEqual(commands, ["query-status"])
+                self.assertEqual(len(reads), 6)
+                self.assertTrue(all(x["complete"] for x in result["raw"].values()))
+        for code, site in ((0, 13), (10, 15), (7, 16), (7, 45),
+                           (1, 15), (6, 15), (9, 15), (7, 25), (5, 35), (8, 35)):
+            with self.subTest(code=code, site=site):
+                result, errors, _, reads = self.run_capture(values=(code, 64, site) * 2)
+                self.assertEqual(errors, {})
+                self.assertEqual(result["capture_status"], "UNRECOGNIZED_STABLE_TUPLE_NOT_PROOF")
+                self.assertNotIn("tuple", result)
+                self.assertEqual(len(reads), 6)
+
     def test_existing_allowance_expires_mid_read_without_continuing(self):
         commands, reads = [], []
         def execute(name):
