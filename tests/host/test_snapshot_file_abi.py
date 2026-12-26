@@ -15,6 +15,20 @@ from host_prototype_library import build_host_file_broker_libraries, host_librar
 
 
 class SnapshotFileAbi(unittest.TestCase):
+    def test_signed_snapshot_checkpoint_precedes_pending_consumption(self):
+        # The signed resident's owner path must retain its admitted call if
+        # the budget/checkpoint preflight fails before any storage operation.
+        source = (ROOT / 'kernel/src/arch/aarch64/production/signed_resident/snapshots.rs').read_text()
+        advance = source.split('    pub(super) fn advance(', 1)[1].split('    fn maintain(', 1)[0]
+        pending = advance.index('if self.pending.is_none()')
+        consume = advance.index('self.pending.take()', pending)
+        preflight = advance.index('checkpoint()?;', pending)
+        verify_actor = advance.index('registered_role_abi', consume)
+        self.assertLess(pending, preflight)
+        self.assertLess(preflight, consume)
+        self.assertLess(consume, verify_actor)
+        self.assertEqual(advance.count('self.pending.take()'), 1)
+
     def test_shared_schema_golden_vectors_and_malformed_shapes(self):
         with tempfile.TemporaryDirectory(prefix='snapshot-schema-') as temporary:
             binary = Path(temporary) / 'schema'

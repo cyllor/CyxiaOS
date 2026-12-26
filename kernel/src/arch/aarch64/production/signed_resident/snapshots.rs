@@ -253,10 +253,15 @@ impl SnapshotEndpoint {
             checkpoint()?;
             return self.advance_restore(boot, checkpoint);
         }
-        let Some(call) = self.pending.take() else {
+        if self.pending.is_none() {
             return self.maintain(boot, now, checkpoint);
-        };
+        }
+        // A failed preflight checkpoint has not consumed any owner work.
+        // Keep the accepted call in custody so the next turn can retry it.
         checkpoint()?;
+        let Some(call) = self.pending.take() else {
+            return Err(Error::Conflict);
+        };
         let member = manifest.members[call.index];
         if !matches!(tasks[call.index].recovery, RoleRecovery::Live)
             || member.actor != call.actor
