@@ -19,7 +19,7 @@ pub(super) fn index(file: usize) -> Option<usize> {
 
 impl Vm {
     pub(in super::super) fn canvas_mapping(&self, handle: u64, size: u64) -> bool {
-        if owner::ACTORS[self.index] != owner::GRAPHICS || size == 0 {
+        if owner::actor_at(self.index) != owner::GRAPHICS || size == 0 {
             report("V5_CANVAS_WHY", 1, handle, size);
             return false;
         }
@@ -89,9 +89,9 @@ impl Vm {
         private: bool,
     ) -> Result<u64> {
         if !(matches!(
-            owner::ACTORS[self.index],
+            owner::actor_at(self.index),
             owner::PID | owner::GRAPHICS | owner::NETWORK
-        ) || owner::renderer(owner::ACTORS[self.index]))
+        ) || owner::renderer(owner::actor_at(self.index)))
             || area.exec
             || area.prot > 3
         {

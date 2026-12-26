@@ -434,18 +434,26 @@ impl Runner {
     }
 }
 
+/// One boot-wide namespace for desktop workers and recycled browser contexts.
+/// PIDs stay below this range. Linux futex owner bits 30/31 stay clear.
+#[cfg(feature = "ported")]
+pub(crate) fn allocate_tid() -> Option<u32> {
+    use core::sync::atomic::{AtomicU32, Ordering};
+    static NEXT_TID: AtomicU32 = AtomicU32::new(0x1000_0000);
+    NEXT_TID
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |tid| {
+            tid.checked_add(1).filter(|next| *next < 0x3fff_ffff)
+        })
+        .ok()
+}
+
 #[cfg(feature = "ported")]
 mod linux_threads {
     use super::super::ai::{self, Domain};
     use super::super::{FileSystem, GrantLedger, now};
     use super::*;
-    use core::sync::atomic::{AtomicU32, Ordering};
     use cyxia_ai_runtime::accounting::Attempt;
     use cyxia_posix::signal::Info;
-    // Leader IDs remain process IDs; extra TIDs never collide or wrap/reuse.
-    // Linux futex owner values reserve bits 30/31; musl recursive/errorcheck
-    // mutexes mask IDs to 30 bits. Never allocate an ID in either flag bit.
-    static NEXT_TID: AtomicU32 = AtomicU32::new(0x1000_0000);
     const REQUIRED_CLONE_FLAGS: u64 = 0x003d_0f00;
     const CLONE_DETACHED: u64 = 0x0040_0000;
     impl Runner {
@@ -524,11 +532,7 @@ mod linux_threads {
                 self.status.thread_denials = self.status.thread_denials.saturating_add(1);
                 return Err(Errno::Again);
             }
-            let tid = NEXT_TID
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |tid| {
-                    tid.checked_add(1).filter(|next| *next < 0x3fff_ffff)
-                })
-                .map_err(|_| Errno::Again)?;
+            let tid = super::allocate_tid().ok_or(Errno::Again)?;
             let mut child = Thread::new();
             child.context = self.thread.context.clone_for_thread(stack, tls)?;
             child.signals.set_mask(self.thread.signals.mask());

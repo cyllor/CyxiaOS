@@ -1420,3 +1420,36 @@ fn shared_serial_parent_cannot_use_two_cpus_to_fill_a_short_wall_tail() {
     );
     assert_eq!(window_state(&s), (0, 5, 5, 0, 0, 5));
 }
+
+#[test]
+fn carry_includes_the_first_owner_across_the_word_boundary() {
+    let mut scheduler = with_window(ledger(100, 100));
+    let count = scheduler.capacity().threads().min(65);
+    let mut owners = Vec::new();
+    for i in 0..count {
+        let spec = task(1000 + i as u64, 1);
+        scheduler.admit(spec, ALL, 0).unwrap();
+        owners.push(spec.key);
+    }
+    let next = next_window_key(2);
+    let carry = |s: &mut Scheduler, owners: &[ObjectKey]| {
+        s.carry_window_promises(
+            window_key(),
+            next,
+            window_ledger_for(next, 100),
+            owners,
+            1000,
+        )
+    };
+    let before = window_state(&scheduler);
+    assert_eq!(
+        carry(&mut scheduler, &owners[..count - 1]).err(),
+        Some(Error::Conflict)
+    );
+    assert_eq!(window_state(&scheduler), before);
+    owners.reverse();
+    let sealed = carry(&mut scheduler, &owners).unwrap();
+    assert_eq!(sealed.account().unwrap().unconsumed(), 0);
+    let n = count as u64;
+    assert_eq!(window_state(&scheduler), (0, n, n, 0, 0, 0));
+}

@@ -45,3 +45,9 @@ Apple M3，aarch64-apple-darwin，Rust 1.95.0，release。将同一份 `crates/p
 - Fusion POSIX 库 403 项、R7.12 宿主 73 项通过。AArch64 默认、v0302-candidate、附加 v020-production-diagnostic、v0303-app-net 以及 x86_64 os-runtime 的内核交叉检查均通过。编译检查不证明原生运行成功。
 - [首轮 Chromium 检查](https://github.com/cyllor/CyxiaOS/actions/runs/51962252211/job/160657938574) 检出了旧源码摘要。同步 RAMFS 与 POSIX 两个入口摘要、上游锁、候选记录和设计镜像，不变更验收状态。复跑 Chromium 相关测试 257 项和交叉回归 126 项，均通过，两组有重叠。配置仍为 CANDIDATE，38 项中 29 项未绑定。
 - 首轮原生执行出现超时，基线也存在同类记录。不同任务间的同类报错不足以判定有相同根因。以 [PR #461](https://github.com/cyllor/CyxiaOS/pull/461) 最新提交的独立检查和原始记录为准。
+
+## 集成基线变更
+
+验证期间 [PR #460](https://github.com/cyllor/CyxiaOS/pull/460) 合入开发线，基线移至 `06702fe38d91393a4385b17030b94e9eab81121c`。该版本已含相同的 AArch64 条件修复和部分测试修复，不能再把这些计为本 PR 相对新基线的新增修复。保留新基线的 VIRTUAL_PAGES 映射边界、角色加载器条件和浏览器资源变动，叠加调用顺序、撤销夹具和位图验证。Chromium 候选历史以该基线为准追加两份入口源码变动，同时刷新两处 IF-01 清单引用，保持资格状态。前述测量和测试计数对应初始比较。新版合并树与 CI 结果单列在 PR 中。
+
+旧候选合并树 `2db207bf` 的原生用例出现并行与 epoll 超时、vfork-exec 停止、动态提供方降级及寄存器终止来源不符，见[原生执行记录](https://github.com/cyllor/CyxiaOS/actions/runs/51963217133/attempts/1)和[寄存器记录](https://github.com/cyllor/CyxiaOS/actions/runs/51963217152/attempts/1)。保留这些观测，不跨树转移结论。

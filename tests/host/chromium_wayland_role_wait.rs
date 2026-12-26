@@ -233,6 +233,8 @@ fn wait_observes_only_committed_children_and_never_reaps_on_a_failed_copy() {
     running.control(4, 1, 10, 16).unwrap();
     assert!(running.p.watches[0].is_some());
     running.retire_role(7).unwrap();
+    #[cfg(feature = "fusion-chromium-internet")]
+    assert_eq!(RETIRED_ROOT.with(|r| r.take()), Some(running.vm.root()));
     assert!(!running.ipc.exists(10));
     assert!(!running.ipc.exists(11));
     assert!(running.p.watches[0].is_none());
@@ -292,7 +294,7 @@ fn renderer_has_a_zygote_parent_until_the_registered_zygote_exits() {
     assert_eq!(proc.call(173, &[]), Ok(1));
     #[cfg(feature = "fusion-chromium-internet")]
     {
-        assert_eq!(RETIRED_ROOT.with(|root| root.get()), None);
+        assert_eq!(RETIRED_ROOT.with(|root| root.take()), Some(root.root()));
         proc.retire_role(0).unwrap();
         assert_eq!(proc.retire_role(0), Err(-13));
         assert_eq!(

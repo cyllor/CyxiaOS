@@ -4,13 +4,10 @@ use super::{Context, Errno, FileSystem, PORTED, Runner, Supervisor, UserState, W
 use cyxia_posix::{OPEN_MAX, executable, spawn::Mapping};
 
 pub(super) const STRING_BYTES: usize = 4096;
-/// Waitable child-receipt slots. The demo layout keeps 10 (8 occupied under the
-/// demo admission reserve). The full-OS COSMIC session profile widens this to the
-/// session slot count so the 13 direct children plus 18 applets (31 managed
-/// children) plus headroom remain waitable; the session admission wiring selects
-/// the versioned policy. Demo and existing full-os builds keep 10.
+// COSMIC backs one waitable record per runner. Small profiles retain
+// their existing ten-record layout.
 #[cfg(feature = "cosmic-session")]
-const RECEIPTS: usize = 40;
+const RECEIPTS: usize = super::MAX_PROCESSES;
 #[cfg(not(feature = "cosmic-session"))]
 const RECEIPTS: usize = 10;
 #[derive(Clone, Copy)]
@@ -446,25 +443,17 @@ impl Supervisor {
         attempt: &mut cyxia_ai_runtime::accounting::Attempt,
     ) -> Result<usize, Errno> {
         self.publish_child_exits();
-        let free = self
-            .children
-            .receipts
-            .iter()
-            .filter(|r| r.is_none())
-            .count();
-        #[cfg(feature = "cosmic-session")]
-        attempt.proposed(cyxia_ai_runtime::SESSION_PROCESS_MODEL_ID);
-        #[cfg(not(feature = "cosmic-session"))]
-        attempt.proposed(8193);
-        #[cfg(feature = "cosmic-session")]
-        let (allowed, model) = cyxia_ai_runtime::session_process_memory_policy(free as u32, 1)
-            .map_err(|_| Errno::Io)?;
-        #[cfg(not(feature = "cosmic-session"))]
-        let (allowed, model) =
-            cyxia_ai_runtime::user_memory_policy(free as u32, 1).map_err(|_| Errno::Io)?;
-        attempt.decided(allowed, model);
-        if !allowed {
-            return Err(Errno::Again);
+        // Full OS has already backed this table. Its records consume no
+        // process pages. The launch checks its own page and thread grants.
+        if !cfg!(feature = "full-os") {
+            let free = self.children.receipts.iter().filter(|r| r.is_none()).count();
+            attempt.proposed(8193);
+            let (allowed, model) =
+                cyxia_ai_runtime::user_memory_policy(free as u32, 1).map_err(|_| Errno::Io)?;
+            attempt.decided(allowed, model);
+            if !allowed {
+                return Err(Errno::Again);
+            }
         }
         self.children
             .receipts

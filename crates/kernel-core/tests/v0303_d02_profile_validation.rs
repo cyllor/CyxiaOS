@@ -18,6 +18,21 @@ fn invalid(limits: D02Limits) {
 
 #[test]
 fn legacy_profile_equals_the_exported_d02_limits_and_owner_default() {
+    use cyxia_contracts::task_capacity::TaskCapacity;
+    let storage = TaskCapacity::STORAGE;
+    let base = D02Profile::for_capacity(TaskCapacity::BASELINE).limits();
+    assert_eq!(
+        (
+            base.max_threads,
+            base.max_pending,
+            base.max_groups,
+            base.max_group_threads,
+            base.max_retained_receipts,
+            base.max_history_callers,
+            base.max_retired_task_identities
+        ),
+        (64, 64, 16, 8, 128, 16, 64)
+    );
     assert_eq!(
         (
             MAX_THREADS,
@@ -28,7 +43,15 @@ fn legacy_profile_equals_the_exported_d02_limits_and_owner_default() {
             MAX_HISTORY_CALLERS,
             MAX_RETIRED_TASK_IDENTITIES,
         ),
-        (64, 64, 16, 8, 128, 16, 64)
+        (
+            storage.threads(),
+            storage.pending(),
+            storage.groups(),
+            8,
+            storage.retained_receipts(),
+            storage.groups(),
+            storage.threads()
+        )
     );
     let legacy = D02Limits::LEGACY;
     assert_eq!(legacy.window_ns, WINDOW_NS);

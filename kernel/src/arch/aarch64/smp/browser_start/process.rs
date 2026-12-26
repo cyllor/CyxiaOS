@@ -28,6 +28,9 @@ mod fork_message;
 #[cfg(feature = "v0303-browser-wayland-selftest")]
 #[path = "role_runtime.rs"]
 mod role_runtime;
+#[cfg(feature = "fusion-chromium-internet")]
+#[path = "renderer_reuse.rs"]
+mod renderer_reuse;
 #[cfg(feature = "v0303-browser-wayland-selftest")]
 #[path = "role_syscalls.rs"]
 mod role_syscalls;
@@ -597,7 +600,8 @@ impl Process<'_> {
                 // Charge actual dispatch intervals only. Waiting on another
                 // thread or a desktop turn contributes no process CPU time.
                 let t = if clock == 3 {
-                    self.p.threads[self.p.current].ticks
+                    let thread = &self.p.threads[self.p.current];
+                    thread.ticks - thread.ticks_at_start
                 } else {
                     self.p.threads.iter().map(|t| t.ticks).sum()
                 };
@@ -1549,6 +1553,8 @@ impl Process<'_> {
                 let mut info = [0u8; 112];
                 let seconds = timer::ticks() / timer::frequency();
                 let total = END - cyxia_platform_virt::RAM_BASE as u64;
+                #[cfg(feature = "fusion-chromium-internet")]
+                let total = total + (renderer_bank::RANGE.end - renderer_bank::RANGE.start);
                 let free = self.vm.available_private();
                 let tasks = self
                     .p
@@ -1852,9 +1858,6 @@ fn prepare(
         b"--disable-quic",
         #[cfg(feature = "fusion-chromium-internet")]
         b"--num-raster-threads=1",
-        // Encourage reuse while allowing Chromium to isolate different sites.
-        #[cfg(feature = "fusion-chromium-internet")]
-        b"--renderer-process-limit=1",
         // Reserve the bounded fork slots for pages, not background extensions.
         #[cfg(feature = "fusion-chromium-internet")]
         b"--disable-extensions",
@@ -2072,7 +2075,8 @@ pub(super) unsafe fn release_threads() {
 #[cfg(feature = "fusion-chromium-internet")]
 fn report_ipc(tag: &str) {
     let (live, peak, _) = crate::user_heap::socket_pages::stats();
-    report(tag, live, peak, browser_unix::pages_for(&owner::ACTORS));
+    let actors: [_; owner::ACTORS.len()] = core::array::from_fn(owner::actor_at);
+    report(tag, live, peak, browser_unix::pages_for(&actors));
 }
 
 pub(super) fn launch(

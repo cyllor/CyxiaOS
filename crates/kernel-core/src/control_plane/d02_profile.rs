@@ -157,6 +157,17 @@ impl D02Profile {
         Self(D02Limits::for_capacity(capacity))
     }
 
+    /// Ordinary groups in the shared scheduler compete for the same live
+    /// registry. The scheduler still enforces placement and CPU commitments,
+    /// and D02 retains token windows, UNKNOWN effects and unconfirmed receipts.
+    /// Explicit per-group profiles and the legacy constructor are unchanged.
+    pub const fn shared_scheduler(capacity: TaskCapacity) -> Self {
+        Self(D02Limits {
+            max_group_threads: capacity.threads(),
+            ..D02Limits::for_capacity(capacity)
+        })
+    }
+
     pub const fn new(limits: D02Limits) -> Result<Self, Error> {
         match limits.validate() {
             Ok(()) => Ok(Self(limits)),

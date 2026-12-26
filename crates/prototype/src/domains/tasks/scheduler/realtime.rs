@@ -287,8 +287,8 @@ impl Scheduler {
         }
         // Index only the live roster, including slots past removal holes.
         // Keep a local mask of exactly the phases validated in this pass.
-        let mut staged = 0u64;
-        for i in indices(self.occupied) {
+        let mut staged = Slots::EMPTY;
+        for i in self.occupied.indices() {
             let t = self.threads[i].as_ref().ok_or(Error::Stale)?;
             let Some(rt) = &t.realtime else {
                 continue;
@@ -325,14 +325,14 @@ impl Scheduler {
                     cyxia_contracts::realtime::ContractError::Overflow => Error::Overflow,
                     _ => Error::Range,
                 })?;
-            staged |= 1 << i;
+            staged.insert(i);
         }
-        if staged == 0 {
+        if staged == Slots::EMPTY {
             return Err(Error::Stale);
         }
         // The owner holds &mut Scheduler throughout both bounded passes;
         // every addition was checked above and this commit cannot fail.
-        for i in indices(staged) {
+        for i in staged.indices() {
             let rt = self.threads[i]
                 .as_mut()
                 .and_then(|t| t.realtime.as_mut())
@@ -343,7 +343,7 @@ impl Scheduler {
         }
         self.last_now = activation_ns;
         self.realtime_activation_committed = true;
-        Ok(staged.count_ones() as usize)
+        Ok(staged.count())
     }
 
     fn admit_realtime_inner(
@@ -464,7 +464,7 @@ impl Scheduler {
         now: u64,
     ) -> Result<(), Error> {
         let i = self.thread(key)?;
-        if self.completion_slots & (1 << i) != 0
+        if self.completion_slots.contains(i)
             || self.active_dispatches().any(|a| a.grant.thread == key)
         {
             return Err(Error::Busy);
@@ -549,7 +549,7 @@ impl Scheduler {
         minimum_turn_ns: u64,
     ) -> Result<bool, Error> {
         let i = self.thread(key)?;
-        if self.completion_slots & (1 << i) != 0
+        if self.completion_slots.contains(i)
             || self.active_dispatches().any(|a| a.grant.thread == key)
         {
             return Err(Error::Busy);
@@ -585,7 +585,7 @@ impl Scheduler {
         if self.realtime_live == 0 {
             return;
         }
-        for i in indices(self.cpus[cpu].home_slots) {
+        for i in self.cpus[cpu].home_slots.indices() {
             let Some(t) = &self.threads[i] else {
                 continue;
             };
@@ -595,7 +595,7 @@ impl Scheduler {
             }
             let key = t.spec.key;
             let runnable = t.state == RunState::Runnable;
-            let in_flight = self.completion_slots & (1 << i) != 0
+            let in_flight = self.completion_slots.contains(i)
                 || self.active_dispatches().any(|a| a.grant.thread == key);
             self.threads[i]
                 .as_mut()

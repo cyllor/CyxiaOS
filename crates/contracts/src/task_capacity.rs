@@ -12,13 +12,34 @@ pub struct TaskCapacity {
 }
 
 impl TaskCapacity {
-    /// Physical arrays in this implementation. Scheduler occupancy uses one
-    /// bit per thread. D02 stores queued and live obligations in one table.
-    pub const STORAGE: Self = Self {
+    /// One storage segment, matching the historical image layout.
+    pub const BASELINE: Self = Self {
         groups: 16,
-        threads: u64::BITS as u8,
+        threads: 64,
         pending: 64,
     };
+
+    /// Backing provisioned at image build. Only one owner per scheduler:
+    /// extra segments extend its registry without adding CPU time, priority,
+    /// creation tokens or recovery slots. The deployment can select any
+    /// smaller active prefix, including part of the final segment.
+    pub const STORAGE: Self = Self::with_segments(if cfg!(feature = "task-storage-wide") {
+        2
+    } else {
+        1
+    });
+
+    const fn with_segments(segments: usize) -> Self {
+        // Slot indices are u8, reserving u8::MAX for the empty index tag.
+        // The D02 owner checks its separate byte budget on every build.
+        assert!(segments > 0 && segments <= u8::MAX as usize / Self::BASELINE.threads());
+        let n = segments as u8;
+        Self {
+            groups: Self::BASELINE.groups * n,
+            threads: Self::BASELINE.threads * n,
+            pending: Self::BASELINE.pending * n,
+        }
+    }
 
     /// Preserve all existing slots on the reference deployment.
     pub const REFERENCE: Self = Self::STORAGE;

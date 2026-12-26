@@ -950,7 +950,7 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertIn("0 => &ACTIVE_ROLE_TTBR0", consume)
         self.assertIn("slot => remote_role_mailbox(slot)?", consume)
         self.assertIn("(entry, kind)", consume)
-        self.assertIn("(&ACTIVE_ROLE_TTBR0, CAPTURED)", consume)
+        self.assertIn("let (entry, tag) = (&ACTIVE_ROLE_TTBR0, CAPTURED)", consume)
         self.assertLess(consume.index("compare_exchange(ttbr0 | tag, 0, Ordering::AcqRel, Ordering::Acquire)"),
                         consume.index("capture & !tag"))
         checked = quantum.index("let captured_ttbr0 = take_role_capture(ttbr0, task.context.kind).ok_or(Error::Denied)?")

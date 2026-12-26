@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) struct Slot {
-    attempted: bool,
+    pub(super) attempted: bool,
     pub(super) live: Option<(Data, user::Context)>,
 }
 
@@ -40,7 +40,7 @@ pub(super) fn entropy(pid: u64) -> Result<(u64, usize)> {
     let bounds = [
         0usize, 16384, 20480, 24576, 32768, 36864, 40960, 45056, 49152, 53248, 57344, 61440, 65536,
     ];
-    let i = owner::ACTORS.iter().position(|&p| p == pid).ok_or(-13i64)?;
+    let i = owner::actor_slot(pid).ok_or(-13i64)?;
     Ok((bounds[i] as u64, bounds[i + 1]))
 }
 
@@ -127,9 +127,8 @@ impl Process<'_> {
         let plan = self.wayland_exec_plan(data)?;
         self.writable(addr, data.len())?;
         let batch = self.roles.take().ok_or(-13i64)?;
-        let i = owner::ACTORS[2..]
-            .iter()
-            .position(|&p| p == plan.pid)
+        let i = owner::actor_slot(plan.pid)
+            .and_then(|i| i.checked_sub(2))
             .ok_or(-13i64)?;
         let slot = &mut batch.slots[i];
         if slot.attempted || slot.live.is_some() {
@@ -139,7 +138,17 @@ impl Process<'_> {
         slot.attempted = true;
         let vm = &mut batch.vms[i];
         let (mut child, entry) = if plan.role == 2 {
-            self.fork_renderer(vm, &plan, ctx)?
+            match self.fork_renderer(vm, &plan, ctx) {
+                Ok(child) => child,
+                Err(e) => {
+                    // No context was published. A partial fork must return
+                    // its page grants even if the caller stays alive.
+                    vm.finish();
+                    #[cfg(feature = "fusion-chromium-internet")]
+                    { slot.attempted = false; }
+                    return Err(e);
+                }
+            }
         } else {
             let main = self.m.plan(0, BASE)?;
             let ld = self.m.plan(1, LOADER)?;
@@ -154,6 +163,16 @@ impl Process<'_> {
         };
         if let Err(e) = self.install_wayland_exec(&plan, &mut child) {
             *batch.fatal = e == -115;
+            if plan.role == 2 && !*batch.fatal {
+                vm.finish();
+                #[cfg(feature = "fusion-chromium-internet")]
+                {
+                    drop(child);
+                    // SAFETY: install rolled back and dropped the sole bank reference.
+                    unsafe { threads::release_renderer(i + 2) };
+                    slot.attempted = false;
+                }
+            }
             return Err(e);
         }
         let mut reply = *data;
@@ -171,6 +190,16 @@ impl Process<'_> {
             if self.abort_wayland_exec(&mut child).is_err() {
                 *batch.fatal = true;
                 return Err(-115);
+            }
+            if plan.role == 2 {
+                vm.finish();
+                #[cfg(feature = "fusion-chromium-internet")]
+                {
+                    drop(child);
+                    // SAFETY: abort removed all provisional references.
+                    unsafe { threads::release_renderer(i + 2) };
+                    slot.attempted = false;
+                }
             }
             return Err(e);
         }
@@ -262,4 +291,18 @@ impl Process<'_> {
         next.fpcr = ctx.fpcr;
         Ok((child, next))
     }
+}
+
+#[cfg(feature = "fusion-chromium-internet")]
+pub(super) fn refresh_entropy(old: u64) -> Result<()> {
+    let (start, end) = entropy(old)?;
+    // SAFETY: only CPU0 reads the retired actor's disjoint slice.
+    let dst = unsafe {
+        core::slice::from_raw_parts_mut(
+            (HIGH + ENTROPY + start) as *mut u8,
+            end - start as usize,
+        )
+    };
+    crate::entropy::fill(dst).map_err(|_| -11i64)?;
+    Ok(())
 }

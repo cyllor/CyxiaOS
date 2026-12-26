@@ -104,7 +104,7 @@ impl Vm {
             2 => Ok((Kind::Private, 3)),
             // Keep writable and executable epochs distinct. Only the
             // registered renderer may own a code allocation.
-            4 | 5 if owner::renderer(owner::ACTORS[self.index]) && lo >= AUX && hi <= END_AUX => {
+            4 | 5 if owner::renderer(owner::actor_at(self.index)) && lo >= AUX && hi <= END_AUX => {
                 if permission == 5 {
                     Ok((Kind::FutureCode, 0))
                 } else {
@@ -148,7 +148,7 @@ impl Vm {
         // is a one-way RW -> R transition, outside every JIT reservation.
         if q.action == 2
             && q.permission == 1
-            && owner::renderer(owner::ACTORS[self.index])
+            && owner::renderer(owner::actor_at(self.index))
             && self.writer().is_none()
             && let Some(i) = self.slot(lo)
         {
@@ -165,7 +165,7 @@ impl Vm {
                 let sealed = self.slot(lo).ok_or(-14i64)?;
                 self.view[sealed].native = Kind::Sealed;
                 self.view[sealed].readonly = true;
-                report("V5_DATA_SEALED", owner::ACTORS[self.index], lo, q.length);
+                report("V5_DATA_SEALED", owner::actor_at(self.index), lo, q.length);
                 return Ok(lo);
             }
         }
@@ -213,7 +213,7 @@ impl Vm {
                     })?;
                     barrier();
                     self.update_leaves(lo,hi,None)?;
-                    report("V5_GC_DISCARD", owner::ACTORS[self.index], lo, q.length);
+                    report("V5_GC_DISCARD", owner::actor_at(self.index), lo, q.length);
                     return Ok(lo);
                 }
                 return Err(-16);
@@ -434,7 +434,7 @@ impl Vm {
             reply[168..176].copy_from_slice(&value.to_le_bytes());
             return Ok(());
         }
-        if !owner::renderer(owner::ACTORS[self.index]) {
+        if !owner::renderer(owner::actor_at(self.index)) {
             return Err(-13);
         }
         let (lo, hi) = (q.address, q.address + q.length);

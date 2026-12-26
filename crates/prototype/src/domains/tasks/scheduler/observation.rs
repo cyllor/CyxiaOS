@@ -55,7 +55,7 @@ impl Scheduler {
         key: ObjectKey,
     ) -> Result<RunState, Error> {
         let slot = self.general_worker_slot(group, key)?;
-        if self.completion_slots & (1 << slot) != 0
+        if self.completion_slots.contains(slot)
             || self.active_dispatches().any(|d| d.grant.thread == key)
         {
             return Err(Error::Busy);
@@ -81,19 +81,19 @@ impl Scheduler {
             queued_wait_union_ns: None,
             queued_wait_task_ns: None,
         };
-        let mut active_slots = 0;
+        let mut active_slots = Slots::EMPTY;
         for active in self.active_dispatches().filter(|a| a.grant.group == key) {
             result.active_reserved_ns = result
                 .active_reserved_ns
                 .checked_add(active.grant.reserved_ns)
                 .ok_or(Error::Overflow)?;
             result.active_cpus |= 1u64 << active.grant.cpu;
-            active_slots |= 1u64 << active.slot;
+            active_slots.insert(usize::from(active.slot));
         }
         let mut oldest_ready = now;
         let mut task_wait = Some(0u64);
         let mut clock_valid = now >= self.last_now;
-        for slot in indices(self.occupied) {
+        for slot in self.occupied.indices() {
             let t = self.threads[slot].as_ref().ok_or(Error::Stale)?;
             if t.spec.group != key {
                 continue;
@@ -105,7 +105,7 @@ impl Scheduler {
                 .retained_actual_ns
                 .filter(|_| t.actual != u64::MAX)
                 .and_then(|total| total.checked_add(t.actual));
-            if t.state == RunState::Runnable && active_slots & (1u64 << slot) == 0 {
+            if t.state == RunState::Runnable && !active_slots.contains(slot) {
                 result.queued_runnable += 1;
                 clock_valid &= t.ready_since <= now;
                 clock_valid &= t.realtime.is_none();
