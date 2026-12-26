@@ -294,7 +294,10 @@ class NativeDynamicSdkFixtureTests(unittest.TestCase):
                          {"dynamic-file-custody", "dynamic-worker-observation", "resident-fence-observation",
                           "unmap-preflight-observation", "file-worker-observation", "business-retired",
                           "file-owner-evidence", "file-read-custody", "file-owner-budget", "file-owner-windows",
-                          "cpu1-worker-observation", "application-observation", "application-cpu-observation"})
+                          "cpu1-worker-observation", "application-observation", "application-cpu-observation",
+                          fixture.COORDINATION_OVERRUN_NAME})
+        self.assertIn(fixture.COORDINATION_OVERRUN_NAME, workload.failure_only_observation_reports)
+        self.assertNotIn(fixture.COORDINATION_OVERRUN_NAME, workload.extra_reports)
         protected = {"status": "PASS", "state": 4}
         required = {"dynamic-sdk": raw_report()}
         expected = workload.verify_extra(required, protected)

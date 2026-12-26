@@ -1665,6 +1665,13 @@ impl Budget {
         };
         self.note_gap(receipt.actual_ns, end.wall);
         if receipt.overrun {
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            fence_observation::record_coordination_overrun(
+                fence_observation::CoordinationOrigin::SampleGap,
+                receipt,
+                end.wall,
+                &self.ledger,
+            );
             return Err(Fault::Coordination {
                 used: receipt.actual_ns,
                 ended: end.wall,
@@ -1714,6 +1721,13 @@ impl Budget {
         continuous.trace.record_general(end, scheduler_ns);
         self.note_gap(receipt.actual_ns, end.wall);
         if receipt.overrun {
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            fence_observation::record_coordination_overrun(
+                fence_observation::CoordinationOrigin::FinishCpu0Turn,
+                receipt,
+                end.wall,
+                &self.ledger,
+            );
             return Err(Fault::Coordination {
                 used: receipt.actual_ns,
                 ended: end.wall,
@@ -1802,6 +1816,13 @@ impl Budget {
                 })?;
                 idle_gap = Some((receipt.actual_ns, c.cursor.wall));
                 if receipt.overrun {
+                    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                    fence_observation::record_coordination_overrun(
+                        fence_observation::CoordinationOrigin::AccountIdle,
+                        receipt,
+                        c.cursor.wall,
+                        &self.ledger,
+                    );
                     Err(Fault::Coordination {
                         used: receipt.actual_ns,
                         ended: c.cursor.wall,
