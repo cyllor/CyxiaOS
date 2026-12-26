@@ -924,7 +924,20 @@ class NativeSecurityWiring(unittest.TestCase):
                         adapter.index("binding.dispatch_aarch64("))
         self.assertLess(adapter.index("services.permits(&caller, operation, first)"),
                         adapter.index("services.dispatch(&caller, call, policy)"))
-        self.assertIn("captured | CAPTURED", signed)
+        # Check the actual local vector producer, not a literal tag spelling.
+        # Legacy captures use CAPTURED; handoff captures bind the exact lower-EL vector.
+        vector = signed.split("pub(super) fn verify_captured_role(", 1)[1].split("struct Task {", 1)[0]
+        self.assertIn("if cpu::slot() == 0 && matches!(kind, 8 | 9)", vector)
+        self.assertRegex(vector, r"let tag = \{\s*if !valid_role_root\(captured\) \{\s*"
+                                 r"super::fatal\(FATAL_ROLE_CONTEXT\);\s*\}\s*kind\s*\};")
+        self.assertIn("let tag = CAPTURED;", vector)
+        self.assertIn("captured == 0", vector)
+        self.assertIn("captured & CAPTURED != 0", vector)
+        self.assertIn("frame.spsr & 0x1f != 0", vector)
+        self.assertRegex(vector, r"ACTIVE_ROLE_TTBR0\s*\.compare_exchange\(\s*captured,\s*"
+                                 r"captured \| tag,\s*Ordering::AcqRel,\s*Ordering::Acquire,?\s*\)"
+                                 r"\s*\.is_err\(\)")
+        self.assertIn("super::fatal(FATAL_ROLE_CONTEXT);", vector)
         self.assertNotIn("trapped_ttbr0()", adapter)
         quantum = signed.split("fn run_quantum(", 1)[1].split("fn run_tasks(", 1)[0]
         self.assertLess(quantum.index("registered_role_binding(index, member, ttbr0)"),
@@ -932,15 +945,31 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertLess(quantum.index("if !claim_role_entry(ttbr0)"),
                         quantum.index("user::enter_pinned_until_retired("))
         consume = signed.split("fn take_role_capture(", 1)[1].split("fn verify_captured_role(", 1)[0]
-        self.assertLess(consume.index("compare_exchange(ttbr0 | CAPTURED, 0, Ordering::AcqRel"),
-                        consume.index("capture & !CAPTURED"))
+        self.assertIn("if !matches!(kind, 8 | 9) || !valid_role_root(ttbr0)", consume)
+        self.assertIn("let entry = match cpu::registered_slot()?", consume)
+        self.assertIn("0 => &ACTIVE_ROLE_TTBR0", consume)
+        self.assertIn("slot => remote_role_mailbox(slot)?", consume)
+        self.assertIn("(entry, kind)", consume)
+        self.assertIn("(&ACTIVE_ROLE_TTBR0, CAPTURED)", consume)
+        self.assertLess(consume.index("compare_exchange(ttbr0 | tag, 0, Ordering::AcqRel, Ordering::Acquire)"),
+                        consume.index("capture & !tag"))
         checked = quantum.index("let captured_ttbr0 = take_role_capture(ttbr0, task.context.kind).ok_or(Error::Denied)?")
         self.assertLess(quantum.index("user::enter_pinned_until_retired("), checked)
         self.assertLess(checked, quantum.index("execution.handle_return(&mut task.context)"))
         self.assertLess(quantum.index("execution.handle_return(&mut task.context)"),
                         quantum.index("Return::Syscall => {"))
         returned = quantum.split("Return::Syscall => {", 1)[1]
-        self.assertIn("task.syscall(binding, index, member, services, captured_ttbr0, policy)", returned)
+        self.assertRegex(returned, r"task\.syscall\(\s*binding,\s*Some\(current_binding\),\s*"
+                                  r"index,\s*member,\s*services,\s*captured_ttbr0,\s*policy,?\s*\)")
+        # An immediate syscall uses this exact verified return. A deferred
+        # syscall has no such witness and must freshly authenticate its binding.
+        self.assertRegex(adapter, r"let current = match trap_binding \{\s*Some\(current\) => current,\s*"
+                                  r"None => registered_role_binding\(index, member, captured_ttbr0\)"
+                                  r"\.ok_or\(Error::Denied\)\?,\s*\};")
+        self.assertIn("binding.dispatch_aarch64(current, ctx.esr, &ctx.regs", adapter)
+        self.assertIn("task.syscall(binding, None, index, member, services, root, policy)", quantum)
+        self.assertIn("task.syscall(binding, None, index, member, services, stopped.root_asid, policy)", quantum)
+
         self.assertLess(returned.index("registered_role_binding(index, member, captured_ttbr0)"),
                         returned.index("let number = task.context.regs[8]"))
         self.assertLess(returned.index("current_binding != binding"),
@@ -950,7 +979,50 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertIn(".dispatch_aarch64(", returned)
         self.assertIn("Dispatch::Native(call) => Some(call)", returned)
 
+        # The actual remote vector must prove its specific slot and root;
+        # no invalid marked capture can fall through to the normal business route.
+        remote_claim = signed.split("fn claim_remote_role_entry(", 1)[1].split(
+            "pub(in super::super) fn verify_remote_role_capture(", 1)[0]
+        self.assertIn("cpu::registered_slot() == Some(slot)", remote_claim)
+        self.assertIn("ttbr0 == proof.root_asid()", remote_claim)
+        self.assertLess(remote_claim.index("proof.authenticate(epoch).is_some()"),
+                        remote_claim.index("compare_exchange(0, ttbr0, Ordering::AcqRel, Ordering::Acquire)"))
+        remote_vector = signed.split("pub(in super::super) fn verify_remote_role_capture(", 1)[1].split(
+            "fn take_role_capture(", 1)[0]
+        self.assertIn("let Some(entry) = remote_role_mailbox(slot)", remote_vector)
+        self.assertIn("if entry.load(Ordering::Acquire) == 0", remote_vector)
+        self.assertIn("cpu::registered_slot() != Some(slot)", remote_vector)
+        self.assertIn("!matches!(kind, 8 | 9)", remote_vector)
+        self.assertIn("frame.spsr & 0x1f != 0", remote_vector)
+        self.assertIn("!valid_role_root(captured)", remote_vector)
+        self.assertIn("compare_exchange(captured, captured | kind, Ordering::AcqRel, Ordering::Acquire)",
+                      remote_vector)
+        self.assertRegex(remote_vector, r"\.is_err\(\)\s*\{\s*super::fatal\(FATAL_ROLE_CONTEXT\);\s*\}")
+        self.assertIn("mod role_handoff;", signed)
+        handoff = source(arm / "signed_resident/role_handoff.rs")
+        enter = handoff.split("fn enter(job: &mut Job<Run>", 1)[1].split("type Pay", 1)[0]
+        self.assertLess(enter.index("let binding = proof.authenticate(epoch)?"),
+                        enter.index("claim_remote_role_entry(root, proof, epoch)"))
+        self.assertLess(enter.index("claim_remote_role_entry(root, proof, epoch)"),
+                        enter.index("user::enter_pinned_until_retired("))
+        self.assertLess(enter.index("user::enter_pinned_until_retired("),
+                        enter.index("take_role_capture(root, ctx.kind)? != root"))
+        self.assertLess(enter.index("take_role_capture(root, ctx.kind)? != root"),
+                        enter.index("let current = proof.authenticate(epoch)?"))
+        self.assertLess(enter.index("let current = proof.authenticate(epoch)?"),
+                        enter.index("execution.handle_return(ctx)"))
+        self.assertLess(enter.index("execution.handle_return(ctx)"),
+                        enter.index(".dispatch_aarch64(current, ctx.esr, &ctx.regs,"))
+        self.assertIn("Return::FailStop => return None", enter)
+        self.assertIn("run.owed = Owed::Syscall(root)", enter)
+
         window = source(arm / "copy_window.rs")
+        # The signed IPC helper must use the same composition guard as its
+        # caller and signed-only proof types. Non-catalog native builds must
+        # not compile an unbound SignedCaller path.
+        for name in ("verify_signed", "verify_signed_ipc"):
+            self.assertRegex(window, r"#\[cfg\(cyxia_startup_catalog\)\]\s*"
+                                      r"pub\(super\) fn " + name + r"\(")
         self.assertIn("Signed(&'call SignedCaller)", window)
         self.assertRegex(
             window,
