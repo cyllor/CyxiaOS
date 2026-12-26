@@ -16,14 +16,29 @@ use cyxia_posix::{
 #[cfg(any(feature = "large-memory", feature = "v0303-browser-wayland-selftest"))]
 pub const RESERVED_BYTES: u64 = (PAGES * PAGE_SIZE) as u64;
 #[cfg(feature = "v0303-browser-wayland-selftest")]
+pub const DISPLAY_END: u64 = if cfg!(feature = "fusion-chromium-internet") {
+    cyxia_platform_virt::RAM_BASE + 0x3300_0000
+} else if cfg!(feature = "v0303-desktop-chrome-selftest") {
+    cyxia_platform_virt::RAM_BASE + 0x3200_0000
+} else {
+    0x5200_0000
+};
+#[cfg(feature = "v0303-browser-wayland-selftest")]
 const _: () = {
-    assert!(RESERVED_BYTES == if cfg!(feature = "v0303-desktop-chrome-selftest") { 32 } else { 16 } << 20);
+    let mib = if cfg!(feature = "fusion-chromium-internet") {
+        48
+    } else if cfg!(feature = "v0303-desktop-chrome-selftest") {
+        32
+    } else {
+        16
+    };
+    assert!(RESERVED_BYTES == mib << 20);
     assert!(
         cyxia_platform_virt::KERNEL_POOL_END
             + crate::user_heap::RESERVED_BYTES
             + crate::exec_memory::RESERVED_BYTES
             + RESERVED_BYTES
-            == if cfg!(feature = "v0303-desktop-chrome-selftest") { cyxia_platform_virt::RAM_BASE + 0x3200_0000 } else { 0x5200_0000 }
+            == DISPLAY_END
     );
 };
 struct Store {

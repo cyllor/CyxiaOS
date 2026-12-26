@@ -168,7 +168,7 @@ impl Console {
 }
 
 #[cfg(feature = "fusion-e1000e")]
-pub(crate) fn network_info() {
+pub(crate) fn network_info(notes: &[[u8; 96]]) {
     use crate::network::state;
     let mut line = [0; state::V1_MAX_BYTES];
     let n = state::snapshot_v1().encode_v1(&mut line);
@@ -179,6 +179,9 @@ pub(crate) fn network_info() {
         .windows(11)
         .position(|part| part == b" endpoints=")
         .unwrap_or(info.len());
-    rect(0, 40, 1024, 28, BG);
+    rect(0, 40, 1024, 28 + notes.len() * 24, BG);
+    for (i, line) in notes.iter().enumerate() {
+        text(10, 68 + 24 * i, line, WHITE, BG);
+    }
     text(10, 42, &info[..end], MINT, BG);
 }

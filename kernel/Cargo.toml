@@ -13,7 +13,7 @@ bench = false
 # VMware Fusion ARM64, single CPU, unsigned resident startup.
 # Isolated development image, never a fallback from signed or resident startup.
 # Explicit test-only InternetClient trial, requires the NSS/CJK browser medium.
-fusion-chromium-internet = ["fusion-e1000e", "v0303-cosmic-net-internet"]
+fusion-chromium-internet = ["fusion-e1000e", "v0303-cosmic-net-internet", "cyxia-posix/fusion-display-48m"]
 fusion-e1000e = ["fusion-cosmic", "cyxia-net-transport/icmp-echo-reply"]
 fusion-cosmic = ["v0303-desktop-chrome-hvf", "cyxia-platform-virt/fusion"]
 fusion-session = ["legacy-desktop", "cyxia-platform-virt/fusion", "cyxia-arch-aarch64/virtual-timer", "cyxia-arch-aarch64/software-pan"]

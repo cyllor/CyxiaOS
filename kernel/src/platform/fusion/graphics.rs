@@ -20,7 +20,8 @@ pub fn trace(line: &[u8]) -> bool {
     if line.windows(19).any(|w| w == b"CHROMIUM_DOCK_READY") {
         READY.store(true, Release);
     }
-    if cfg!(feature = "fusion-chromium-internet")
+    #[cfg(feature = "fusion-chromium-internet")]
+    if VIDEO.load(Acquire)
         && [
             b"V5_TRAP".as_slice(),
             b"V5_SIGNAL",
@@ -28,12 +29,19 @@ pub fn trace(line: &[u8]) -> bool {
             b"V5_FAILED_BY",
             b"V5_SESSION_END",
             b"V5_ARG_REFUSED",
+            b"V5_MEMFD_ERROR",
+            b"V5_PIN_FULL",
+            b"V5_PRIVATE_FULL",
+            b"V5_RESIZE_ERR",
             b"Chromium test finished.",
         ]
         .iter()
         .any(|tag| line.starts_with(tag))
     {
-        return true;
+        // Hold the last fault until F8. Direct console drawing would tear
+        // when COSMIC repaints only the rectangle vacated by the window.
+        overlay::remember(line);
+        return false;
     }
     !VIDEO.load(Acquire) || line.starts_with(b"FAIL") || line.starts_with(b"V5_STOP")
 }
@@ -87,10 +95,29 @@ mod overlay {
     use super::*;
     // CPU0 foreground, same ownership as the USB and GOP drivers.
     static SHOWN: AtomicBool = AtomicBool::new(false);
-    static mut BACK: [u32; WIDTH * 28] = [0; WIDTH * 28];
+    const HEIGHT: usize = 28 + 8 * 24;
+    static mut BACK: [u32; WIDTH * HEIGHT] = [0; WIDTH * HEIGHT];
+    static mut NOTES: [[u8; 96]; 8] = [[0; 96]; 8];
+    static ROWS: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+    static VISIBLE_ROWS: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+    #[cfg(feature = "fusion-chromium-internet")]
+    pub(super) fn remember(line: &[u8]) {
+        // Only foreground V5 messages are recorded, never IRQ diagnostics.
+        let notes = unsafe { &mut *core::ptr::addr_of_mut!(NOTES) };
+        let row = ROWS.load(Relaxed);
+        if row == notes.len() {
+            notes.rotate_left(1);
+        }
+        let dst = &mut notes[row.min(7)];
+        dst.fill(0);
+        let n = line.len().min(dst.len());
+        dst[..n].copy_from_slice(&line[..n]);
+        ROWS.store((row + 1).min(8), Relaxed);
+    }
 
     pub(super) fn save_row(y: usize, x: usize, src: &[u32]) -> bool {
-        if !(40..68).contains(&y) || !SHOWN.load(Relaxed) {
+        if !SHOWN.load(Relaxed) || !(40..68 + 24 * VISIBLE_ROWS.load(Relaxed)).contains(&y) {
             return false;
         }
         // SAFETY: UpdateRect has validated the row extent.
@@ -102,10 +129,17 @@ mod overlay {
     }
     pub(super) fn toggle() {
         let hide = SHOWN.fetch_xor(true, Relaxed);
-        // SAFETY: the 28 rows are wholly inside the fixed GOP mapping.
+        if !hide {
+            VISIBLE_ROWS.store(ROWS.load(Relaxed), Relaxed);
+        }
+        let rows = VISIBLE_ROWS.load(Relaxed);
+        // SAFETY: the bounded rows are wholly inside the fixed GOP mapping.
         unsafe {
             let fb = ((crate::HIGH + 0x10000000) as *mut u32).add(40 * WIDTH);
-            for (i, pixel) in (&mut *core::ptr::addr_of_mut!(BACK)).iter_mut().enumerate() {
+            for (i, pixel) in (&mut *core::ptr::addr_of_mut!(BACK))[..WIDTH * (28 + 24 * rows)]
+                .iter_mut()
+                .enumerate()
+            {
                 if hide {
                     fb.add(i).write_volatile(*pixel);
                 } else {
@@ -114,7 +148,9 @@ mod overlay {
             }
         }
         if !hide {
-            crate::machine::fusion::network_info();
+            crate::machine::fusion::network_info(unsafe {
+                &(&*core::ptr::addr_of!(NOTES))[..rows]
+            });
         }
     }
 }

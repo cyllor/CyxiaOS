@@ -21,7 +21,11 @@ compile_error!(
     "V0.20 aarch64 boot requires the default v020-production profile, an explicit smp-selftest fixture, or the retired legacy-desktop feature"
 );
 
-#[cfg(not(any(feature = "fusion-resident", feature = "fusion-session", feature = "fusion-cosmic")))]
+#[cfg(not(any(
+    feature = "fusion-resident",
+    feature = "fusion-session",
+    feature = "fusion-cosmic"
+)))]
 fn read_boot_info() -> BootInfo {
     let ptr = (HIGH + cyxia_platform_virt::RAM_BASE) as *const u8;
     let header = unsafe { core::slice::from_raw_parts(ptr, 40) };
@@ -46,11 +50,23 @@ fn read_boot_info() -> BootInfo {
 extern "C" fn boot_entry() -> ! {
     #[cfg(feature = "v0199-control-bringup")]
     let budget = smp::BudgetMeter::begin_boot();
-    #[cfg(any(feature = "fusion-resident", feature = "fusion-session", feature = "fusion-cosmic"))]
+    #[cfg(any(
+        feature = "fusion-resident",
+        feature = "fusion-session",
+        feature = "fusion-cosmic"
+    ))]
     let info = fusion::boot();
-    #[cfg(not(any(feature = "fusion-resident", feature = "fusion-session", feature = "fusion-cosmic")))]
+    #[cfg(not(any(
+        feature = "fusion-resident",
+        feature = "fusion-session",
+        feature = "fusion-cosmic"
+    )))]
     let info = read_boot_info();
-    #[cfg(not(any(feature = "fusion-resident", feature = "fusion-session", feature = "fusion-cosmic")))]
+    #[cfg(not(any(
+        feature = "fusion-resident",
+        feature = "fusion-session",
+        feature = "fusion-cosmic"
+    )))]
     {
         let u = info.uart.unwrap();
         UART.store(u.base.0 + HIGH, Ordering::Relaxed);
@@ -187,6 +203,7 @@ fn primary_services(info: BootInfo) -> ! {
         #[cfg(feature = "ported")]
         match shared_memory::init(&mut info) {
             Ok(()) => match cyxia_posix::shared_memory::BACKING_PAGES {
+                12_288 => log(b"SHARED_MEMORY_RESERVED 48MiB BOOTSTRAP\n"),
                 8192 => log(b"SHARED_MEMORY_RESERVED 32MiB BOOTSTRAP\n"),
                 4096 => log(b"SHARED_MEMORY_RESERVED 16MiB BOOTSTRAP\n"),
                 _ => log(b"SHARED_MEMORY_RESERVED BOOTSTRAP\n"),

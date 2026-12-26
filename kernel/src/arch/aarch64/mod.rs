@@ -1,13 +1,13 @@
 //! ARM boot/exception integration. Board devices and runtime profiles are registered separately.
+use crate::clock;
 #[cfg(feature = "graphics")]
 use crate::graphics;
+#[cfg(not(feature = "fusion-resident"))]
+use crate::interrupts;
 #[cfg(all(feature = "selftest", not(feature = "smp-selftest")))]
 use crate::selftest;
 #[cfg(feature = "smp-selftest")]
 use crate::smp;
-use crate::clock;
-#[cfg(not(feature = "fusion-resident"))]
-use crate::interrupts;
 #[cfg(all(feature = "ported", not(feature = "selftest")))]
 use crate::{entropy, exec_memory, shared_memory};
 #[cfg(not(feature = "selftest"))]
@@ -15,14 +15,18 @@ use crate::{storage, user_heap};
 use core::sync::atomic::{AtomicU64, Ordering};
 use cyxia_contracts::*;
 
-#[cfg(any(feature = "fusion-resident", feature = "fusion-session", feature = "fusion-cosmic"))]
-#[path = "../../platform/fusion/mod.rs"]
-pub(crate) mod fusion;
 mod boot;
 mod console;
 #[cfg(any(cyxia_startup_catalog, feature = "v020-production-diagnostic"))]
 pub(crate) mod copy_window;
 mod exceptions;
+#[cfg(any(
+    feature = "fusion-resident",
+    feature = "fusion-session",
+    feature = "fusion-cosmic"
+))]
+#[path = "../../platform/fusion/mod.rs"]
+pub(crate) mod fusion;
 pub(crate) mod kernel_address;
 pub(crate) mod panic_stop;
 #[cfg(any(cyxia_business_package, feature = "v0303-asid-retire-selftest"))]

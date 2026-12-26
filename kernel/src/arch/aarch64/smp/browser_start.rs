@@ -80,7 +80,7 @@ const _: () = assert!(PRIVATE < shm::START);
 #[cfg(feature = "v0303-browser-x11-selftest")]
 const _: () = assert!(PRIVATE == 0x4640_0000);
 #[cfg(feature = "v0303-browser-wayland-selftest")]
-const _: () = assert!(PRIVATE == if cfg!(feature = "v0303-desktop-chrome-selftest") { cyxia_platform_virt::RAM_BASE + 0x3200_0000 } else { 0x5200_0000 });
+const _: () = assert!(PRIVATE == crate::shared_memory::DISPLAY_END);
 #[cfg(feature = "v0303-browser-wayland-chrome-selftest")]
 const MEDIA: u64 = if cfg!(feature = "v0303-desktop-chrome-selftest") { cyxia_platform_virt::RAM_BASE + 0x4200_0000 } else { 0x6200_0000 };
 #[cfg(all(feature = "v0303-browser-wayland-selftest", not(feature = "v0303-browser-wayland-chrome-selftest")))]

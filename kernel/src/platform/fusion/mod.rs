@@ -7,7 +7,10 @@
         feature = "fusion-resident",
         feature = "smp-selftest",
         feature = "selftest",
-        all(feature = "v0303-cosmic-net-internet", not(feature = "fusion-chromium-internet"))
+        all(
+            feature = "v0303-cosmic-net-internet",
+            not(feature = "fusion-chromium-internet")
+        )
     )
 ))]
 compile_error!("incompatible Fusion profile or missing explicit fusion-chromium-internet opt-in");

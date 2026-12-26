@@ -48,8 +48,10 @@ mod v0199_roles;
 
 pub fn build() {
     if env::var_os("CARGO_FEATURE_FUSION_SESSION").is_some() {
-        assert!(env::var_os("CYXIA_STARTUP_CATALOG_DIR").is_none(),
-                "do not mix signed deployment inputs with the development session");
+        assert!(
+            env::var_os("CYXIA_STARTUP_CATALOG_DIR").is_none(),
+            "do not mix signed deployment inputs with the development session"
+        );
     }
     let default_catalog = startup_catalog::build();
     business_package::build(default_catalog);
@@ -78,7 +80,9 @@ pub fn build() {
     println!("cargo:rerun-if-env-changed=CYXIA_SMITHAY_RESIZE_CLIENT_ELF");
     println!("cargo:rerun-if-env-changed=CYXIA_SMITHAY_DYNAMIC_PROBE_ELF");
     println!("cargo:rerun-if-env-changed=CYXIA_SMITHAY_DYNAMIC_CLIENT_ELF");
-    if env::var_os("CARGO_FEATURE_FUSION_RESIDENT").is_some() || env::var_os("CARGO_FEATURE_FUSION_SESSION").is_some() {
+    if env::var_os("CARGO_FEATURE_FUSION_RESIDENT").is_some()
+        || env::var_os("CARGO_FEATURE_FUSION_SESSION").is_some()
+    {
         println!("cargo:rustc-link-arg=--defsym=__fusion=1");
     }
     if env::var_os("CARGO_FEATURE_FUSION_COSMIC").is_some() {
@@ -701,13 +705,40 @@ pub fn build() {
         .join("bin/rust-lld");
     if env::var_os("CARGO_FEATURE_FUSION_SESSION").is_some() {
         let obj = out.join("session.o");
-        checked(Command::new(&cc).args(["--target=aarch64-none-elf", "-ffreestanding",
-            "-fno-builtin", "-fno-stack-protector", "-mgeneral-regs-only", "-fno-pic",
-            "-Os", "-Wall", "-Wextra", "-Werror", "-c"])
-            .arg(root.join("fusion/session.c")).arg("-o").arg(&obj));
-        checked(Command::new(&lld).args(["-flavor","gnu","-m","aarch64elf",
-            "--oformat=binary","-T"]).arg(root.join("fusion/session.ld"))
-            .arg(obj).arg("-o").arg(out.join("session.bin")));
+        checked(
+            Command::new(&cc)
+                .args([
+                    "--target=aarch64-none-elf",
+                    "-ffreestanding",
+                    "-fno-builtin",
+                    "-fno-stack-protector",
+                    "-mgeneral-regs-only",
+                    "-fno-pic",
+                    "-Os",
+                    "-Wall",
+                    "-Wextra",
+                    "-Werror",
+                    "-c",
+                ])
+                .arg(root.join("fusion/session.c"))
+                .arg("-o")
+                .arg(&obj),
+        );
+        checked(
+            Command::new(&lld)
+                .args([
+                    "-flavor",
+                    "gnu",
+                    "-m",
+                    "aarch64elf",
+                    "--oformat=binary",
+                    "-T",
+                ])
+                .arg(root.join("fusion/session.ld"))
+                .arg(obj)
+                .arg("-o")
+                .arg(out.join("session.bin")),
+        );
     }
     checked(
         Command::new(lld)

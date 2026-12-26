@@ -12,14 +12,24 @@ pub(crate) fn log(s: &[u8]) {
             .unwrap_or_else(|_| halt());
     }
 }
-#[cfg(any(feature = "fusion-resident", feature = "fusion-session", feature = "fusion-cosmic"))]
+#[cfg(any(
+    feature = "fusion-resident",
+    feature = "fusion-session",
+    feature = "fusion-cosmic"
+))]
 pub(crate) fn try_log(s: &[u8]) -> Result<(), PlatformError> {
-    #[cfg(feature="fusion-cosmic")]
-    if !crate::graphics::trace(s) { return Ok(()); }
+    #[cfg(feature = "fusion-cosmic")]
+    if !crate::graphics::trace(s) {
+        return Ok(());
+    }
     super::fusion::log(s);
     Ok(())
 }
-#[cfg(not(any(feature = "fusion-resident", feature = "fusion-session", feature = "fusion-cosmic")))]
+#[cfg(not(any(
+    feature = "fusion-resident",
+    feature = "fusion-session",
+    feature = "fusion-cosmic"
+)))]
 pub(crate) fn try_log(s: &[u8]) -> Result<(), PlatformError> {
     let a = UART.load(Ordering::Relaxed);
     if a == 0 {
