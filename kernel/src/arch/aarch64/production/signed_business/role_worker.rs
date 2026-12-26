@@ -30,9 +30,19 @@ const DEADLINE_DETAIL_WORDS: usize = 14;
 static DEADLINE_DETAIL: [AtomicU64; DEADLINE_DETAIL_WORDS] =
     [const { AtomicU64::new(0) }; DEADLINE_DETAIL_WORDS];
 
+// Supplement to the same first-latched tuple; valid only when V1 state is 2.
+// No independent publication, credit, terminal or causal proof.
+const DEADLINE_GATE_MAGIC: u64 = 0x4359_5852_4447_3031;
+const DEADLINE_GATE_WORDS: usize = 5;
+#[used]
+#[unsafe(export_name = "V040_ROLE_DEADLINE_GATE")]
+static DEADLINE_GATE: [AtomicU64; DEADLINE_GATE_WORDS] =
+    [const { AtomicU64::new(0) }; DEADLINE_GATE_WORDS];
+
 pub(in super::super) const ROLE_WORKER_METADATA_BYTES: usize = core::mem::size_of_val(&LOAD)
     + core::mem::size_of_val(&FAILURE)
-    + core::mem::size_of_val(&DEADLINE_DETAIL);
+    + core::mem::size_of_val(&DEADLINE_DETAIL)
+    + core::mem::size_of_val(&DEADLINE_GATE);
 
 #[repr(u64)]
 enum Failure {
@@ -51,6 +61,7 @@ fn record_deadline_failure(
     deadline_ns: u64,
     end: u64,
     actual: u64,
+    gate_claims: (u64, u64, u64),
 ) {
     // A stopped host may observe state 1, which is explicitly incomplete.
     // Only the first failure may publish; other workers cannot overwrite it.
@@ -76,6 +87,16 @@ fn record_deadline_failure(
         actual,
     ];
     for (field, value) in DEADLINE_DETAIL[1..].iter().zip(words) {
+        field.store(value, Ordering::Relaxed);
+    }
+    let (attempt, first_failed_ns, last_failed_ns) = gate_claims;
+    for (field, value) in DEADLINE_GATE.iter().zip([
+        DEADLINE_GATE_MAGIC,
+        1,
+        attempt,
+        first_failed_ns,
+        last_failed_ns,
+    ]) {
         field.store(value, Ordering::Relaxed);
     }
     DEADLINE_DETAIL[0].store(2, Ordering::Release);
@@ -177,6 +198,8 @@ fn settle(
     // burst cannot restart the spin allowance.
     const QUICK: u64 = 8;
     const POLLS: u64 = QUICK + WALL_NS.div_ceil(RETRY_NS);
+    let mut first_failed_ns = 0;
+    let mut last_failed_ns = 0;
     for attempt in 0..=POLLS {
         if try_claim_settlement_scheduler() {
             return access_scheduler(|scheduler| {
@@ -192,13 +215,24 @@ fn settle(
                     return failed(slot, Failure::Scheduler);
                 }
                 if end > deadline_ns {
-                    record_deadline_failure(credit, instance, deadline_ns, end, actual);
+                    record_deadline_failure(
+                        credit,
+                        instance,
+                        deadline_ns,
+                        end,
+                        actual,
+                        (attempt, first_failed_ns, last_failed_ns),
+                    );
                     return failed(slot, Failure::Deadline);
                 }
                 Some((credit.started_ns, end, actual))
             });
         }
         let now = now_ns();
+        if attempt == 0 {
+            first_failed_ns = now;
+        }
+        last_failed_ns = now;
         if attempt == POLLS
             || now >= deadline_ns
             || timer::cpu_elapsed_ns(started) >= credit.reserved_ns

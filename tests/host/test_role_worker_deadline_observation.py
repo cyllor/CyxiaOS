@@ -47,6 +47,9 @@ thread_local! {
     static SLOT: Cell<usize> = Cell::new(1);
     static ACCEPT: Cell<bool> = Cell::new(true);
     static CLAIM: Cell<bool> = Cell::new(true);
+    static FAILED_CLAIMS: Cell<u64> = Cell::new(0);
+    static MISSED_CLAIM: Cell<bool> = Cell::new(false);
+    static FAILED_WALL: Cell<u64> = Cell::new(101);
     static CALLS: Cell<u64> = Cell::new(0);
     static CLOCK_READS: Cell<u64> = Cell::new(0);
 }
@@ -57,9 +60,19 @@ mod timer {
     }
 }
 mod cpu { pub fn registered_slot() -> Option<usize> { Some(super::SLOT.get()) } }
-fn now_ns() -> u64 { CLOCK_READS.set(CLOCK_READS.get()+1); END.get() }
+fn now_ns() -> u64 {
+    CLOCK_READS.set(CLOCK_READS.get()+1);
+    if MISSED_CLAIM.replace(false) {
+        let wall = FAILED_WALL.get(); FAILED_WALL.set(wall+1); wall
+    } else { END.get() }
+}
 fn sleep_until(_: u64, _: bool) { panic!("unexpected wait in this fixture") }
-fn try_claim_settlement_scheduler() -> bool { CLAIM.get() }
+fn try_claim_settlement_scheduler() -> bool {
+    if !CLAIM.get() { return false; }
+    let count=FAILED_CLAIMS.get();
+    if count == 0 { true }
+    else { FAILED_CLAIMS.set(count-1); MISSED_CLAIM.set(true); false }
+}
 struct Scheduler;
 impl Scheduler {
     fn complete_control(&mut self, credit: ControlCredit, actual: u64, end: u64) -> Result<(), ()> {
@@ -70,7 +83,8 @@ impl Scheduler {
 fn access_scheduler<T>(f: impl FnOnce(&mut Scheduler) -> T) -> T { f(&mut Scheduler) }
 // ACTUAL
 fn reset() {
-    for word in FAILURE.iter().chain(DEADLINE_DETAIL.iter()) { word.store(0, Ordering::Relaxed); }
+    for word in FAILURE.iter().chain(DEADLINE_DETAIL.iter()).chain(DEADLINE_GATE.iter()) { word.store(0, Ordering::Relaxed); }
+    FAILED_CLAIMS.set(0); MISSED_CLAIM.set(false); FAILED_WALL.set(101);
     SLOT.set(1); CLAIM.set(true); ACCEPT.set(true); CALLS.set(0); CLOCK_READS.set(0);
     ACTUAL.set(7); END.set(110);
 }
@@ -81,6 +95,9 @@ fn credit(slot: u16) -> ControlCredit {
 fn instance() -> BootCpu { BootCpu { topology: 4, generation: 12 } }
 fn observed() -> [u64; 14] {
     core::array::from_fn(|i| DEADLINE_DETAIL[i].load(Ordering::Acquire))
+}
+fn gate_observed() -> [u64; 5] {
+    core::array::from_fn(|i| DEADLINE_GATE[i].load(Ordering::Acquire))
 }
 #[test]
 fn accepted_late_settlement_publishes_exact_first_detail() {
@@ -96,6 +113,7 @@ fn accepted_late_settlement_publishes_exact_first_detail() {
     assert_eq!(CALLS.get(),2);
     assert_eq!(FAILURE[2].load(Ordering::Acquire),4);
     assert_eq!(observed(),first);
+    assert_eq!(gate_observed(),[DEADLINE_GATE_MAGIC,1,0,0,0]);
 }
 #[test]
 fn timely_success_and_other_failure_paths_never_publish_deadline_detail() {
@@ -132,11 +150,33 @@ fn timely_success_and_other_failure_paths_never_publish_deadline_detail() {
     assert_eq!(observed(),[0;14]);
 }
 #[test]
+fn late_and_timely_settlement_after_two_failed_claims() {
+    reset();
+    FAILED_CLAIMS.set(2);
+    assert_eq!(settle(credit(1),3,105,instance(),||true),None);
+    assert_eq!(CALLS.get(),1);
+    assert_eq!(CLOCK_READS.get(),6);
+    assert_eq!(gate_observed(),[DEADLINE_GATE_MAGIC,1,2,101,102]);
+    assert_eq!(observed()[0],2);
+    let first=gate_observed();
+    assert_eq!(settle(credit(1),3,105,instance(),||true),None);
+    assert_eq!(gate_observed(),first);
+
+    reset();
+    FAILED_CLAIMS.set(2);
+    assert_eq!(settle(credit(1),3,110,instance(),||true),Some((100,110,7)));
+    assert_eq!(CALLS.get(),1);
+    assert_eq!(CLOCK_READS.get(),6);
+    assert_eq!(observed(),[0;14]);
+    assert_eq!(gate_observed(),[0;5]);
+}
+#[test]
 fn interrupted_publication_is_not_overwritten() {
     reset(); DEADLINE_DETAIL[0].store(1,Ordering::Release);
     assert_eq!(settle(credit(1),3,105,instance(),||true),None);
     assert_eq!(observed()[0],1);
     assert!(observed()[1..].iter().all(|&v|v==0));
+    assert_eq!(gate_observed(),[0;5]);
     assert_eq!(FAILURE[1].load(Ordering::Acquire),4);
 }
 """
@@ -149,17 +189,27 @@ class RoleWorkerDeadlineObservation(unittest.TestCase):
         record = function(source, "record_deadline_failure")
         self.assertIn("const DEADLINE_DETAIL_WORDS: usize = 14;", source)
         self.assertIn("core::mem::size_of_val(&DEADLINE_DETAIL)", source)
+        self.assertIn("core::mem::size_of_val(&DEADLINE_GATE)", source)
+        self.assertIn("const DEADLINE_GATE_WORDS: usize = 5;", source)
+        self.assertEqual(settle.count("now_ns()"), 2)
+        self.assertEqual(settle.count("timer::cpu_elapsed_ns(started)"), 2)
+        self.assertRegex(settle, r"let now = now_ns\(\);\s*"
+                                 r"if attempt == 0 \{\s*first_failed_ns = now;\s*\}\s*"
+                                 r"last_failed_ns = now;\s*if attempt == POLLS")
         self.assertEqual(settle.count("record_deadline_failure("), 1)
         self.assertLess(settle.index("scheduler.complete_control(credit, actual, end).is_err()"),
                         settle.index("if end > deadline_ns"))
         self.assertRegex(settle, r"if end > deadline_ns \{\s*"
-                                 r"record_deadline_failure\(credit, instance, deadline_ns, end, actual\);\s*"
+                                 r"record_deadline_failure\(\s*credit,\s*instance,\s*deadline_ns,\s*end,\s*actual,\s*"
+                                 r"\(attempt, first_failed_ns, last_failed_ns\),\s*\);\s*"
                                  r"return failed\(slot, Failure::Deadline\);\s*\}")
         self.assertNotIn("timer::", record)
         self.assertNotIn("now_ns()", record)
         self.assertLess(record.index(".compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)"),
                         record.index("field.store(value, Ordering::Relaxed)"))
-        self.assertLess(record.index("field.store(value, Ordering::Relaxed)"),
+        self.assertLess(record.rindex("field.store(value, Ordering::Relaxed)"),
+                        record.index("DEADLINE_DETAIL[0].store(2, Ordering::Release)"))
+        self.assertLess(record.index("DEADLINE_GATE.iter().zip("),
                         record.index("DEADLINE_DETAIL[0].store(2, Ordering::Release)"))
 
     def test_actual_recorder_and_settlement_paths(self):
@@ -187,7 +237,7 @@ class RoleWorkerDeadlineObservation(unittest.TestCase):
             run = subprocess.run([str(binary), "--test-threads=1"], text=True,
                                  capture_output=True, timeout=15)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-            self.assertIn("3 passed", run.stdout)
+            self.assertIn("4 passed", run.stdout)
 
 
 if __name__ == "__main__":

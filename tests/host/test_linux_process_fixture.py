@@ -571,7 +571,7 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
                     stopped_read_delay=0.0, initial_qmp_deadline=None,
                     inline_response=None, inline_error=None, live_report=None,
                     stopped_report=None, inline_delay=0.0, business_observations=False,
-                    role_observations=False):
+                    role_observations=False, role_gate_observations=False):
         if software_fault:
             parsed, symbols, stack_name = TerminalStackTests.layout()
         else:
@@ -586,6 +586,10 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
         if role_observations:
             for name, offset, size in (("V040_ROLE_FAILURE", 0xB000, 32),
                                        ("V040_ROLE_HANDOFF", 0xB100, 280)):
+                symbols[name] = {"va": base["va"] + offset, "pa": base["pa"] + offset, "size": size}
+        if role_gate_observations:
+            for name, offset, size in ((fixture.ROLE_DEADLINE_SYMBOL, 0xB300, 112),
+                                       (fixture.ROLE_DEADLINE_GATE_SYMBOL, 0xB400, 40)):
                 symbols[name] = {"va": base["va"] + offset, "pa": base["pa"] + offset, "size": size}
         if budget_trace is not None:
             extent = len(budget_trace)
@@ -800,6 +804,27 @@ class LinuxProcessTerminalRunTests(unittest.TestCase):
         successful, _, _ = self.run_fixture([control], role_observations=True)
         self.assertEqual(successful["status"], "PASS")
         self.assertNotIn("failure_role_observations", successful)
+        self.assertFalse(any(name in names for _, name, *_ in self.last_qmp_attempts))
+
+    def test_role_gate_supplement_stopped_failure_only_shared_allowance(self):
+        panic = LinuxProcessCaptureTests.frame(b"PANIC_STOP g=1 o=0 a=f u=0\n")
+        baseline, _, _ = self.run_fixture([panic])
+        result, commands, elapsed = self.run_fixture(
+            [panic], role_observations=True, role_gate_observations=True)
+        for key in ("status", "error", "terminal_failure"):
+            self.assertEqual(result[key], baseline[key])
+        self.assertEqual(result["failure_role_observation_errors"], {})
+        names = [fixture.ROLE_DEADLINE_FILE, fixture.ROLE_DEADLINE_GATE_FILE]
+        reads = [(name, deadline, running) for command, name, deadline, _, running
+                 in self.last_qmp_attempts if command == "pmemsave" and name in names]
+        self.assertEqual(reads, [(name, elapsed + 5.0, False) for name in names])
+        self.assertEqual(result["failure_role_observations"][fixture.ROLE_DEADLINE_GATE_SYMBOL]
+                         ["observation"]["capture_status"], "NO_PUBLISHED_V1")
+        self.assertNotIn("cont", [command for command, _ in commands])
+        control = LinuxProcessCaptureTests.frame(b"CYXIA_CONTROL_PLANE a=0 b=0 c=1\n")
+        result, _, _ = self.run_fixture([control], role_observations=True, role_gate_observations=True)
+        self.assertEqual(result["status"], "PASS")
+        self.assertNotIn("failure_role_observations", result)
         self.assertFalse(any(name in names for _, name, *_ in self.last_qmp_attempts))
 
     @staticmethod
@@ -1513,7 +1538,7 @@ class RoleHandoffCaptureTests(unittest.TestCase):
         if bad_failure:
             fail = struct.pack("<4Q", 0, 99, 0, 0)
         def lookup(elf, name, loads):
-            if missing == name or name == fixture.ROLE_DEADLINE_SYMBOL:
+            if missing == name or name in (fixture.ROLE_DEADLINE_SYMBOL, fixture.ROLE_DEADLINE_GATE_SYMBOL):
                 raise ValueError("missing symbol " + name)
             offset = fail_offset if name == self.FAILURE else 0xB200
             return {"va": same_va + offset, "pa": same_pa + offset,
@@ -1606,6 +1631,73 @@ class RoleHandoffCaptureTests(unittest.TestCase):
                 self.assertEqual(record["complete"], len(data) == 112)
                 self.assertEqual(bool(errors), len(data) != 112)
                 self.assertEqual("observation" in record, len(data) == 112)
+
+
+class RoleDeadlineGateObservationTests(unittest.TestCase):
+    def parent(self, state=2):
+        return struct.pack("<14Q", state, fixture.ROLE_DEADLINE_MAGIC, 1, 1, 4, 12, 77, 9, 1,
+                           100, 5100, 5200, 2000, 300)
+
+    def gate(self, count=2, first=101, last=102):
+        return struct.pack("<5Q", fixture.ROLE_DEADLINE_GATE_MAGIC, 1, count, first, last)
+
+    def test_exact_v1_publication_and_failed_claim_samples(self):
+        parent = fixture.decode_role_deadline_observation(self.parent())
+        for count, first, last in ((0, 0, 0), (1, 101, 101), (2, 101, 102), (108, 101, 5099)):
+            result = fixture.decode_role_deadline_gate_observation(self.gate(count, first, last), parent)
+            self.assertTrue(result["recorded"])
+            self.assertFalse(result["authoritative"])
+            self.assertFalse(result["causal_phase_proof"])
+            self.assertEqual((result["failed_claim_count"], result["first_failed_claim_wall_ns"],
+                              result["last_failed_claim_wall_ns"]), (count, first, last))
+            self.assertEqual((result["parent_credit_sequence"], result["parent_cpu_slot"]), (77, 1))
+        for count, first, last in ((0, 1, 0), (1, 101, 102), (109, 101, 102),
+                                    (2, 99, 102), (2, 102, 101), (2, 101, 5100)):
+            with self.subTest(words=(count, first, last)), self.assertRaises(ValueError):
+                fixture.decode_role_deadline_gate_observation(self.gate(count, first, last), parent)
+        for bad in (bytes(40), self.gate()[:-8]):
+            with self.assertRaises(ValueError):
+                fixture.decode_role_deadline_gate_observation(bad, parent)
+        for parent in (None, fixture.decode_role_deadline_observation(self.parent(1))):
+            result = fixture.decode_role_deadline_gate_observation(self.gate(), parent)
+            self.assertEqual(result["capture_status"], "NO_PUBLISHED_V1")
+            self.assertFalse(result["recorded"])
+            self.assertNotIn("failed_claim_count", result)
+        unrecorded = fixture.decode_role_deadline_observation(bytes(112))
+        with self.assertRaises(ValueError):
+            fixture.decode_role_deadline_gate_observation(self.gate(), unrecorded)
+        self.assertFalse(fixture.decode_role_deadline_gate_observation(bytes(40), unrecorded)["recorded"])
+
+    def test_stopped_exact_mapped_supplement_and_incomplete_parent(self):
+        parsed, _ = TerminalDiagnosticTests.layout()
+        load = parsed["segments"][0]
+        for parent_raw, gate_raw in ((self.parent(), self.gate()),
+                                      (self.parent(1), self.gate()),
+                                      (self.parent()[:-8], self.gate()),
+                                      (self.parent(), self.gate()[:-8])):
+            def lookup(elf, name, loads):
+                if name == fixture.ROLE_DEADLINE_SYMBOL:
+                    offset, size = 0xB000, 112
+                elif name == fixture.ROLE_DEADLINE_GATE_SYMBOL:
+                    offset, size = 0xB100, 40
+                else:
+                    raise ValueError("missing symbol " + name)
+                return {"va": load["va"] + offset, "pa": load["pa"] + offset, "size": size}
+            calls = []
+            def read(filename, mapped):
+                calls.append(filename)
+                return parent_raw if filename == fixture.ROLE_DEADLINE_FILE else gate_raw
+            with self.subTest(parent=len(parent_raw), gate=len(gate_raw)), patch.object(fixture, "symbol", side_effect=lookup):
+                observations, errors = fixture.capture_failure_role_observations(b"exact-elf", parsed, read)
+                self.assertEqual(calls, [fixture.ROLE_DEADLINE_FILE, fixture.ROLE_DEADLINE_GATE_FILE])
+                record = observations[fixture.ROLE_DEADLINE_GATE_SYMBOL]
+                self.assertEqual(record["sha256"], sha256(gate_raw).hexdigest())
+                self.assertEqual(record["complete"], len(gate_raw) == 40)
+                if len(gate_raw) != 40:
+                    self.assertIn(fixture.ROLE_DEADLINE_GATE_SYMBOL, errors)
+                    self.assertNotIn("observation", record)
+                else:
+                    self.assertEqual(record["observation"]["recorded"], parent_raw == self.parent())
 
 
 if __name__ == "__main__":
