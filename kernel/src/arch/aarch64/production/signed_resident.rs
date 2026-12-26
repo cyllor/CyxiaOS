@@ -1665,6 +1665,13 @@ impl Budget {
         };
         self.note_gap(receipt.actual_ns, end.wall);
         if receipt.overrun {
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            fence_observation::record_coordination_overrun(
+                fence_observation::CoordinationOrigin::SampleGap,
+                receipt,
+                end.wall,
+                &self.ledger,
+            );
             return Err(Fault::Coordination {
                 used: receipt.actual_ns,
                 ended: end.wall,
@@ -1714,6 +1721,13 @@ impl Budget {
         continuous.trace.record_general(end, scheduler_ns);
         self.note_gap(receipt.actual_ns, end.wall);
         if receipt.overrun {
+            #[cfg(feature = "v0303-dynamic-runtime-trial")]
+            fence_observation::record_coordination_overrun(
+                fence_observation::CoordinationOrigin::FinishCpu0Turn,
+                receipt,
+                end.wall,
+                &self.ledger,
+            );
             return Err(Fault::Coordination {
                 used: receipt.actual_ns,
                 ended: end.wall,
@@ -1802,6 +1816,13 @@ impl Budget {
                 })?;
                 idle_gap = Some((receipt.actual_ns, c.cursor.wall));
                 if receipt.overrun {
+                    #[cfg(feature = "v0303-dynamic-runtime-trial")]
+                    fence_observation::record_coordination_overrun(
+                        fence_observation::CoordinationOrigin::AccountIdle,
+                        receipt,
+                        c.cursor.wall,
+                        &self.ledger,
+                    );
                     Err(Fault::Coordination {
                         used: receipt.actual_ns,
                         ended: c.cursor.wall,
@@ -4500,9 +4521,12 @@ fn run_tasks(
                     let mut console_turn = console_turn::ConsoleTurn::begin(
                         start, grant, pending.pending(), command, ready_record,
                     );
-                    // Encoding and UART polling use the same original turn.
-                    // If no checkpoint fits, retain both output and input state.
-                    let encode = console_turn.permitted(resident::ConsoleStep::Encode);
+                    // A startup ready record uses separate paid encode and drain
+                    // turns. A retained suffix is already encoded: never repeat it.
+                    // Ordinary activity and command polling keep their original turn.
+                    let drain_ready = ready_record.is_some() && pending.pending() != 0;
+                    let encode =
+                        !drain_ready && console_turn.permitted(resident::ConsoleStep::Encode);
                     let result = if !encode {
                         Ok(())
                     } else if let Some(index) = ready_record {
@@ -4529,16 +4553,15 @@ fn run_tasks(
                         );
                         result
                     };
+                    // This is the phase boundary observation, including a denied
+                    // encode or a drain-only turn; it does not prove an encode ran.
                     console_turn.encoded(pending.pending());
-                    if encode && result.is_ok() {
-                        if let Some(index) = ready_record {
+                    if result.is_ok() {
+                        if drain_ready {
                             resident::drain_console_before(&mut uart, pending, &mut |step| {
                                 console_turn.permitted(step)
                             });
-                            if pending.pending() == 0 {
-                                ready_record = (index < ROLE_COUNT).then_some(index + 1);
-                            }
-                        } else {
+                        } else if encode && ready_record.is_none() {
                             resident::poll_console_before(
                                 &mut uart,
                                 pending,
@@ -4553,6 +4576,12 @@ fn run_tasks(
                         console_turn.settled(end, receipt);
                     })?;
                     result?;
+                    if drain_ready && pending.pending() == 0 {
+                        // Only an admitted drain with a successful settlement and
+                        // no remaining bytes can advance the startup record.
+                        ready_record = ready_record
+                            .and_then(|index| (index < ROLE_COUNT).then_some(index + 1));
+                    }
                     if !roster_reported && ready_record.is_none() {
                         proof_window = window + EVIDENCE_WINDOWS;
                         continue;
@@ -5272,11 +5301,15 @@ fn wait_until(
     #[cfg(cyxia_startup_catalog)]
     let bracket_wait = {
         let (wall, tick) = (now_ns(), timer::cpu_ticks());
-        // RT also waits with IRQs masked. Only sample its extra edge when
-        // the armed deadline could carry setup into a later window. An
-        // early SGI or invalid bracket keeps the conservative gap charge.
+        // RT and dynamic GENERAL both wait with IRQs masked. Sample the
+        // extra edge only when the armed deadline could cross a window.
+        // account_idle retains the conservative charge unless both brackets
+        // support a measured split.
         let bracket = quiescent_boot
-            || (cfg!(cyxia_business_realtime) && wall / WINDOW_NS < deadline_ns / WINDOW_NS);
+            || (cfg!(any(
+                cyxia_business_realtime,
+                all(cyxia_business_package, feature = "v0303-dynamic-runtime-trial")
+            )) && wall / WINDOW_NS < deadline_ns / WINDOW_NS);
         if bracket {
             observe(0, wall, tick);
         }
@@ -5314,8 +5347,8 @@ fn wait_until(
         timer::idle();
         #[cfg(cyxia_startup_catalog)]
         if bracket_wait {
-            // The end sample follows unmask and cleanup. It includes the
-            // entire interrupt handler, even if the wake was simultaneous.
+            // Observe the actual WFI return with IRQs still masked. The
+            // final account_idle sample includes unmask, handlers and cleanup.
             observe(1, now_ns(), timer::cpu_ticks());
         }
         #[cfg(cyxia_business_package)]

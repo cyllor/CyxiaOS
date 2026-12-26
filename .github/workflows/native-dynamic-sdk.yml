@@ -77,6 +77,8 @@ jobs:
             CYX_NATIVE_VM_EVIDENCE_DIR="$PWD/artifacts/native-dynamic-sdk/tools/native-vm" \
             python3 -B -m unittest -v tests.host.test_native_dynamic_sdk_fixture \
               tests.host.test_native_dynamic_sdk_ci \
+              tests.host.test_scratch_first_error_observation \
+              tests.host.test_settlement_wait_attribution \
               tests.host.test_native_dynamic_parallel_ci \
               tests.host.test_native_dynamic_file_owner \
               tests.host.test_browser_runtime_bundle \

@@ -41,6 +41,42 @@ class ParallelOracleTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.case.verify_parallel(raw)
 
+
+    def test_fork_vm_partial_group_counters_remain_diagnostic_only(self):
+        case = ci.NativeWorkload("runtime-fork-vm")
+        raw = struct.pack("<12Q", ci.PARALLEL_MAGIC, 1, 4, 1, 0, 4, 0, 0, 0, 0, 0, 0)
+        observed = case.observations({"parallel": raw})["parallel_progress"]
+        self.assertTrue(observed["recorded"])
+        self.assertEqual(observed["capture_status"], "OBSERVED")
+        self.assertEqual((observed["entered_cpu_mask"], observed["returned_cpu_mask"],
+                          observed["max_contexts"]), (4, 4, 1))
+        self.assertEqual(observed["scope"], "STOPPED_GROUP_COUNTERS_NOT_VM_CURSOR")
+        for key in ("authoritative", "atomic_snapshot", "vm_cursor_proof",
+                    "retirement_proof", "causal_phase_proof"):
+            self.assertFalse(observed[key])
+        self.assertNotIn("status", observed)
+        self.assertEqual(case.extra_reports["parallel"], ("V0303_NATIVE_PARALLEL_REPORT", 96))
+        self.assertNotIn("parallel", case.optional_observation_reports)
+        with self.assertRaises(ValueError):
+            case.verify_parallel(raw)
+        for captures in ({}, {"parallel": b""}, {"parallel": bytes(95)},
+                         {"parallel": bytes(97)}, {"parallel": bytes(96)},
+                         {"parallel": bytes([1])*96},
+                         {"parallel": struct.pack("<12Q", ci.PARALLEL_MAGIC, 2, *([0]*10))},
+                         {"parallel": raw[:-8]+struct.pack("<Q", 1)}):
+            with self.subTest(captures=captures):
+                progress=case.observations(captures)["parallel_progress"]
+                self.assertFalse(progress["recorded"])
+                self.assertEqual(progress["capture_status"], "UNBOUND")
+                self.assertFalse(progress["authoritative"])
+                self.assertFalse(progress["vm_cursor_proof"])
+                self.assertFalse(progress["retirement_proof"])
+                self.assertFalse(progress["causal_phase_proof"])
+                self.assertNotIn("entered_cpu_mask", progress)
+                self.assertNotIn("status", progress)
+                with self.assertRaises(ValueError):
+                    case.verify_parallel(captures.get("parallel", b""))
+
     def test_observed_overlap_and_exact_execution_set_are_required(self):
         good = dict(zip(ci.PARALLEL_FIELDS,
                         (ci.PARALLEL_MAGIC, 1, 12, 2, 1, 12, 7, 0, 0, 0, 0, 0), strict=True))

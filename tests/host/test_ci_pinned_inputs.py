@@ -27,6 +27,48 @@ class PinnedInputs(unittest.TestCase):
     def test_pins(self):
         self.assertEqual(set(pins.manifest()), {'shell', 'static', 'evidence'})
 
+
+    def test_mirror_lookup_accepts_exact_current_and_historical_trusted_branches_only(self):
+        def artifact(id, branch, *, expired=False, repo=1431204720, artifact_name=None, size=None):
+            return dict(id=id, expired=expired, name=artifact_name or pins.name(self.row),
+                        workflow_run=dict(head_branch=branch, head_repository_id=repo),
+                        size_in_bytes=self.row['bytes'] if size is None else size,
+                        expires_at=f'2099-01-{id:02}T00:00:00Z')
+        main = 'work/v0.4.0-20261225'
+        rows = [
+            artifact(1, pins.BRANCH),
+            artifact(2, main),
+            artifact(3, main + '-untrusted'),
+            artifact(4, main, repo=7),
+            artifact(5, main, expired=True),
+            artifact(6, main, artifact_name='not-a-pin'),
+            artifact(7, main, size=self.row['bytes'] + (2 << 20) + 1),
+        ]
+        with mock.patch.object(pins.subprocess, 'check_output',
+                               return_value=json.dumps(dict(artifacts=rows))):
+            self.assertEqual([a['id'] for a in pins.copies(self.row)], [2, 1])
+        # Trusted mirror routing must not change the original producer identity.
+        self.assertEqual(pins.BRANCH, 'ci/resume-content-shell-3d694279-j10')
+        self.assertTrue(all(row['producer']['head_branch'] == pins.BRANCH
+                            for row in pins.manifest().values()))
+        corrupt_provenance = pins.manifest()
+        corrupt_provenance['shell']['producer']['head_branch'] = main
+        with mock.patch.object(Path, 'read_text', return_value=json.dumps(corrupt_provenance)):
+            with self.assertRaises(ValueError):
+                pins.manifest()
+
+    def test_mirror_maintenance_routes_only_to_current_main(self):
+        workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/ci-pinned-inputs.yml').read_text()
+        self.assertIn("branches: ['work/v0.4.0-20261225']", workflow)
+        self.assertIn("if: github.ref == 'refs/heads/work/v0.4.0-20261225'", workflow)
+        self.assertNotIn(pins.BRANCH, workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("contents: read", workflow)
+        self.assertIn("actions: read", workflow)
+        self.assertIn("key: [shell, static, evidence]", workflow)
+        development = (Path(__file__).resolve().parents[2] / ".github/workflows/v0302-development.yml").read_text()
+        self.assertIn("tests.host.test_ci_pinned_inputs", development)
+
     def test_original_and_mirror_must_be_byte_identical(self):
         mirror = self.root / 'mirror'
         with zipfile.ZipFile(mirror, 'w') as z:

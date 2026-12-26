@@ -130,6 +130,10 @@ class QemuHandoffTests(unittest.TestCase):
         (self.source / "build").mkdir()
         (self.source / "build/qemu-system-aarch64").write_bytes(b"binary")
         (self.source / "build/private").write_bytes(b"never distribute")
+        (self.source / "build/build.ninja").write_bytes(b"fixed build recipe\n")
+        (self.source / "build/meson-info").mkdir()
+        (self.source / "build/meson-info/intro-compilers.json").write_bytes(b"compiler identity")
+        (self.source / "build/compile_commands.json").symlink_to(root / "tools/qemu/test.patch")
         for name in ("qemu-configure.log", "qemu-build.log"):
             (self.dist / name).write_text("fixture\n")
         self.inputs.package(self.source, self.dist)
@@ -178,6 +182,126 @@ class QemuHandoffTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.restore()
         self.assertFalse((self.target / "build/qemu-system-aarch64").exists())
+
+    def test_post_build_observation_is_bound_optional_and_does_not_distribute_files(self):
+        manifest = self.dist / self.inputs.MANIFEST
+        receipt = json.loads(manifest.read_text())
+        observation = receipt["build_observation"]
+        self.assertFalse(observation["authoritative"])
+        self.assertEqual(observation["interpretation"],
+                         "POST_BUILD_DIGESTS_NOT_INVOCATION_OR_REPRODUCIBILITY_PROOF")
+        files = observation["generated_files"]
+        self.assertEqual(files["build.ninja"], {
+            "status": "OBSERVED", "bytes": len(b"fixed build recipe\n"),
+            "sha256": sha256(b"fixed build recipe\n").hexdigest()})
+        self.assertEqual(files["meson-info/intro-compilers.json"]["sha256"],
+                         sha256(b"compiler identity").hexdigest())
+        self.assertEqual(files["compile_commands.json"], {"status": "UNAVAILABLE"})
+        self.assertEqual(files["meson-info/intro-buildoptions.json"], {"status": "UNAVAILABLE"})
+        self.assertEqual(set(observation["path_tools"]), set(self.inputs.PATH_TOOLS))
+        self.assertNotIn(str(self.source), json.dumps(observation))
+        # Optional fields neither expand the distribution nor grant authority.
+        self.assertEqual(set(p.name for p in self.dist.iterdir()),
+                         {self.inputs.BINARY, self.inputs.PACK, *self.inputs.LOGS, self.inputs.MANIFEST})
+        receipt["build_observation"]["generated_files"]["build.ninja"]["sha256"] = "0" * 64
+        self.inputs.build_ci.write_json(manifest, receipt)
+        self.assertNotEqual(self.inputs.verify(self.dist), self.digest)
+        with self.assertRaises(ValueError):
+            self.restore()
+        self.assertFalse(self.target.exists())
+        # Legacy exact producer receipts remain compatible.
+        del receipt["build_observation"]
+        self.inputs.build_ci.write_json(manifest, receipt)
+        self.digest = self.inputs.verify(self.dist)
+        self.restore()
+        self.assertFalse((self.target / "build/build.ninja").exists())
+        self.assertNotIn("build_observation", json.loads((self.evidence / self.inputs.MANIFEST).read_text()))
+
+    def test_observed_tool_missing_or_oversize_remains_non_gating(self):
+        build = self.source / "build"
+        tool = build / "fake-cc"
+        tool.write_bytes(b"test executable")
+        with patch.object(self.inputs.shutil, "which", side_effect=lambda name: str(tool) if name == "cc" else None):
+            observation = self.inputs.build_observation(self.source)
+        self.assertEqual(observation["path_tools"]["cc"], {
+            "status": "OBSERVED", "bytes": 15, "sha256": sha256(b"test executable").hexdigest()})
+        self.assertEqual(observation["path_tools"]["ld"], {"status": "UNAVAILABLE"})
+        with patch.object(self.inputs, "MAX_OBSERVED_BYTES", 4):
+            self.assertEqual(self.inputs.observed_digest(tool), {"status": "UNAVAILABLE"})
+
+    def test_relocated_build_directory_never_exports_generated_hashes(self):
+        build = self.source / "build"
+        relocated = self.source.parent / "relocated-build"
+        build.rename(relocated)
+        build.symlink_to(relocated, target_is_directory=True)
+        fake_tool = self.source.parent / "fake-tool"
+        fake_tool.write_bytes(b"tool")
+        with patch.object(self.inputs.shutil, "which", side_effect=lambda name: str(fake_tool) if name == "cc" else None):
+            observation = self.inputs.build_observation(self.source)
+        self.assertEqual(observation["generated_files"],
+                         {name: {"status": "UNAVAILABLE"} for name in self.inputs.BUILD_FILES})
+        self.assertEqual(observation["path_tools"]["cc"]["sha256"], sha256(b"tool").hexdigest())
+        self.assertNotIn(str(relocated), json.dumps(observation))
+
+    def test_meson_projection_is_allowlisted_and_bound_to_raw_digest(self):
+        build = self.source / "build"
+        path = build / self.inputs.MESON_OPTIONS_FILE
+        def row(name, value, section="core", kind="combo", machine="any"):
+            return {"name": name, "value": value, "section": section, "type": kind,
+                    "machine": machine, "description": "/sensitive/private", "choices": ["/private/path"]}
+        rows = [
+            row("buildtype", "release"), row("optimization", "3"),
+            row("debug", False, kind="boolean"), row("b_lto", True, "base", "boolean"),
+            row("b_lto_threads", 0, "base", "integer"), row("b_ndebug", "if-release", "base"),
+            row("b_pie", True, "base", "boolean"), row("default_library", "static"),
+            row("foreign-option", "/private/sensitive"), row("c_args", ["-Dsecret=private"], "compiler", "array"),
+            row("subproject:buildtype", "debug"), row(":buildtype", "debug"),
+            row("strip", "true", kind="boolean"), row("unity_size", True, kind="integer"),
+            row("unity", "/malicious/path"), row("b_pch", True, "base", "boolean", "host"),
+        ]
+        path.write_text(json.dumps(rows))
+        full = self.inputs.build_observation(self.source)
+        projection = full["meson_unqualified_options"]
+        self.assertEqual(projection["status"], "OBSERVED")
+        options = projection["options"]
+        self.assertEqual(set(options), set(self.inputs.MESON_OPTIONS))
+        for name, value in (("buildtype", "release"), ("optimization", "3"), ("debug", False),
+                            ("b_lto", True), ("b_lto_threads", 0), ("b_ndebug", "if-release"),
+                            ("b_pie", True), ("default_library", "static")):
+            self.assertEqual(options[name], {"status": "OBSERVED", "value": value})
+        for name in ("strip", "unity_size", "unity", "b_pch", "b_lto_mode"):
+            self.assertEqual(options[name], {"status": "UNAVAILABLE"})
+        for secret in ("private", "foreign-option", "c_args", "subproject:buildtype", "/malicious"):
+            self.assertNotIn(secret, json.dumps(projection))
+        identity = full["generated_files"][self.inputs.MESON_OPTIONS_FILE]
+        self.assertEqual(identity["sha256"], sha256(path.read_bytes()).hexdigest())
+        path.write_text(json.dumps(list(reversed(rows))))
+        self.assertEqual(self.inputs.build_observation(self.source)["meson_unqualified_options"], projection)
+        self.assertEqual(self.inputs.meson_option_projection(build, identity), {"status": "UNAVAILABLE"})
+
+    def test_meson_projection_rejects_malformed_duplicate_unsafe_and_large(self):
+        build = self.source / "build"
+        path = build / self.inputs.MESON_OPTIONS_FILE
+        good = {"name": "debug", "value": True, "section": "core", "machine": "any",
+                "type": "boolean", "description": "debug"}
+        for raw in (b"not json", b"{}", b"[1]", b'[{"name": "x", "name": "debug"}]',
+                    json.dumps([good, good]).encode()):
+            with self.subTest(raw=raw):
+                path.write_bytes(raw)
+                result = self.inputs.build_observation(self.source)
+                self.assertEqual(result["meson_unqualified_options"], {"status": "UNAVAILABLE"})
+                self.assertEqual(result["generated_files"][self.inputs.MESON_OPTIONS_FILE]["sha256"],
+                                 sha256(raw).hexdigest())
+        path.write_bytes(json.dumps([good]).encode())
+        with patch.object(self.inputs, "MAX_MESON_OPTIONS_BYTES", 4):
+            self.assertEqual(self.inputs.build_observation(self.source)["meson_unqualified_options"],
+                             {"status": "UNAVAILABLE"})
+        moved = self.source.parent / "outside-options.json"
+        path.rename(moved)
+        path.symlink_to(moved)
+        result = self.inputs.build_observation(self.source)
+        self.assertEqual(result["meson_unqualified_options"], {"status": "UNAVAILABLE"})
+        self.assertEqual(result["generated_files"][self.inputs.MESON_OPTIONS_FILE], {"status": "UNAVAILABLE"})
 
 
 class ClangHandoffTests(unittest.TestCase):

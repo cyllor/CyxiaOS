@@ -30,6 +30,8 @@ on:
       - 'tools/verify_r710_implementation_binding.py'
       - 'tools/verify_r712_implementation_binding.py'
       - 'tests/host/test_r712_implementation_binding.py'
+      - 'tools/verify_r712_cpu_scope_supplement.py'
+      - 'tests/host/test_r712_cpu_scope_supplement.py'
       - 'tests/host/test_r710_*.py'
       - 'tests/host/test_r710_candidate_coverage.py'
       - 'docs/archive/design/**'
@@ -89,6 +91,8 @@ on:
       - 'tools/verify_r710_implementation_binding.py'
       - 'tools/verify_r712_implementation_binding.py'
       - 'tests/host/test_r712_implementation_binding.py'
+      - 'tools/verify_r712_cpu_scope_supplement.py'
+      - 'tests/host/test_r712_cpu_scope_supplement.py'
       - 'tests/host/test_r710_*.py'
       - 'tests/host/test_r710_candidate_coverage.py'
       - 'docs/archive/design/**'
@@ -255,6 +259,9 @@ jobs:
           PY
           python3 -B tools/verify_r712_implementation_binding.py \
             > "$ARTIFACT_ROOT/r712-implementation-binding-check.json"
+          python3 -B -m unittest tests.host.test_r712_cpu_scope_supplement
+          python3 -B tools/verify_r712_cpu_scope_supplement.py \
+            > "$ARTIFACT_ROOT/r712-cpu-scope-supplement.json"
       - name: Check integrated LAC metadata and phase-dependency negative controls
         shell: bash
         run: |

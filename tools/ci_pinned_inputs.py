@@ -14,6 +14,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 BRANCH = 'ci/resume-content-shell-3d694279-j10'
+# Original producer identity remains frozen; only byte-verified renewal copies may
+# be produced by the current trusted integration main as well as its predecessor.
+MIRROR_BRANCHES = frozenset((BRANCH, 'work/v0.4.0-20261225'))
 REPO = 'cyllor/CyxiaOS'
 ARCHIVE_TAG = 'cyxia-l1-ci-inputs-v1'
 API = f'repos/{REPO}/actions/artifacts'
@@ -91,7 +94,7 @@ def copies(row):
     data = json.loads(subprocess.check_output(
         ['gh', 'api', f'{API}?name={name(row)}&per_page=100'], timeout=60))
     return sorted((a for a in data['artifacts'] if not a['expired'] and a['name'] == name(row)
-                   and a['workflow_run']['head_branch'] == BRANCH
+                   and a['workflow_run']['head_branch'] in MIRROR_BRANCHES
                    and a['workflow_run']['head_repository_id'] == 1431204720
                    and a['size_in_bytes'] <= row['bytes'] + (2 << 20)),
                   key=lambda a: a['expires_at'], reverse=True)

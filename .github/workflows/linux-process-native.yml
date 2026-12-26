@@ -17,6 +17,8 @@ on:
       - 'tools/linux_process_native_ci.py'
       - 'tools/native_owner_qemu_deps.sh'
       - 'tools/v0303_linux_process_fixture.py'
+      - 'tools/scratch_first_error_observation.py'
+      - 'tools/settlement_wait_attribution.py'
       - 'tools/v0303_linux_thread_fixture.py'
       - 'tools/v0303_linux_exec_fixture.py'
       - 'tools/fixtures/v0303-linux-thread.S'
@@ -43,6 +45,8 @@ on:
       - 'tools/qemu/*.patch'
       - 'tests/host/test_linux_process_native_ci.py'
       - 'tests/host/test_linux_process_fixture.py'
+      - 'tests/host/test_scratch_first_error_observation.py'
+      - 'tests/host/test_settlement_wait_attribution.py'
       - '.github/actions/cargo-cache/action.yml'
       - '.github/workflows/linux-process-native.yml'
   pull_request:
@@ -60,6 +64,8 @@ on:
       - 'tools/linux_process_native_ci.py'
       - 'tools/native_owner_qemu_deps.sh'
       - 'tools/v0303_linux_process_fixture.py'
+      - 'tools/scratch_first_error_observation.py'
+      - 'tools/settlement_wait_attribution.py'
       - 'tools/v0303_linux_thread_fixture.py'
       - 'tools/v0303_linux_exec_fixture.py'
       - 'tools/fixtures/v0303-linux-thread.S'
@@ -86,6 +92,8 @@ on:
       - 'tools/qemu/*.patch'
       - 'tests/host/test_linux_process_native_ci.py'
       - 'tests/host/test_linux_process_fixture.py'
+      - 'tests/host/test_scratch_first_error_observation.py'
+      - 'tests/host/test_settlement_wait_attribution.py'
       - '.github/actions/cargo-cache/action.yml'
       - '.github/workflows/linux-process-native.yml'
   workflow_dispatch:
@@ -119,6 +127,8 @@ jobs:
           git rev-parse HEAD HEAD^{tree} > artifacts/linux-process-native/tools/source.txt
           PYTHONPATH=tools:tests/host:. python3 -B -m unittest -v \
             tests.host.test_linux_process_native_ci tests.host.test_linux_process_fixture \
+            tests.host.test_scratch_first_error_observation \
+            tests.host.test_settlement_wait_attribution \
             2>&1 | tee artifacts/linux-process-native/tools/host-tests.log
       - name: Install pinned Rust and verify the fixed Clang archive
         run: |

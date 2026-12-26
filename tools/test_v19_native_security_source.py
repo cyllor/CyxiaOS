@@ -926,7 +926,7 @@ class NativeSecurityWiring(unittest.TestCase):
                         adapter.index("services.dispatch(&caller, call, policy)"))
         # Check the actual local vector producer, not a literal tag spelling.
         # Legacy captures use CAPTURED; handoff captures bind the exact lower-EL vector.
-        vector = signed.split("pub(super) fn verify_captured_role(", 1)[1].split("struct Task {", 1)[0]
+        vector = signed.split("pub(super) fn verify_captured_role(", 1)[1].split("\n}", 1)[0]
         self.assertIn("if cpu::slot() == 0 && matches!(kind, 8 | 9)", vector)
         self.assertRegex(vector, r"let tag = \{\s*if !valid_role_root\(captured\) \{\s*"
                                  r"super::fatal\(FATAL_ROLE_CONTEXT\);\s*\}\s*kind\s*\};")

@@ -21,6 +21,9 @@ import tempfile
 import time
 
 from elf64 import decode, require, symbol
+from scratch_first_error_observation import capture_scratch_first_error
+from settlement_wait_attribution import capture_wait_attribution
+import legacy_retirement_state_observation
 from package_v020_file_volume import prepare as prepare_volume
 from test_v020_signed_scratch_vector import LABEL, sign_scratch_fixture, unsigned_bytes
 from verify_ed25519 import signature as verify_signature
@@ -78,6 +81,15 @@ FAILURE_BUDGET_TRACE_SYMBOL = "V020_SIGNED_CPU_BUDGET_TRACE"
 FAILURE_BUDGET_TRACE_FILE = "failure-cpu0-budget-trace.bin"
 FAILURE_BUDGET_TRACE_MAX_BYTES = 1 << 20
 FAILURE_WORKER_REGISTERS_MAX_BYTES = 64 * 1024
+
+BUSINESS_RECEIPT_DETAIL_SYMBOL = "GENERAL_BUDGET_RECEIPT_DETAIL"
+BUSINESS_RETIRE_REASON_SYMBOL = "V020_SIGNED_BUSINESS_RETIRE_REASON"
+BUSINESS_RECEIPT_DETAIL_FILE = "failure-business-receipt-detail.bin"
+BUSINESS_RETIRE_REASON_FILE = "failure-business-retire-reason.bin"
+BUSINESS_RECEIPT_DETAIL_BYTES = 256
+BUSINESS_RETIRE_REASON_BYTES = 32
+BUSINESS_RECEIPT_FIELDS = ("wall_ns", "exit_margin_ns", "deadline_word", "cost_ns",
+                           "setup_ns", "before_settle_ns", "entered_word", "failed_word")
 CONSOLE_TURN_OBSERVATION_SYMBOL = "V0303_CONSOLE_TURN_OBSERVATION"
 CONSOLE_TURN_OBSERVATION_FILE = "failure-console-turn-observation.bin"
 BLOCK_BUDGET_OBSERVATION_SYMBOL = "V0303_SCRATCH_BLOCK_BUDGET_OBSERVATION"
@@ -328,6 +340,235 @@ def capture_stopped_worker_registers(qmp, output, cpus):
             observation["register_format_valid"] = True
     except (OSError, ValueError, RuntimeError, TimeoutError, KeyError, TypeError, AttributeError) as error:
         errors[key] = str(error)[:1024]
+    return observations, errors
+
+
+
+def decode_business_receipt_detail(raw):
+    """Decode the existing worker receipt array as a stopped diagnostic only."""
+    require(len(raw) == BUSINESS_RECEIPT_DETAIL_BYTES,
+            "unexpected business receipt detail extent")
+    words = struct.unpack("<32Q", raw)
+    rows = []
+    for cpu_slot in range(4):
+        row = dict(zip(BUSINESS_RECEIPT_FIELDS, words[cpu_slot * 8:(cpu_slot + 1) * 8], strict=True))
+        require(row["entered_word"] in (0, 1) and row["failed_word"] in (0, 1),
+                "invalid business receipt detail flag")
+        rows.append({"cpu_slot": cpu_slot, **row})
+    return {"authoritative": False, "recorded": any(words),
+            "snapshot_may_straddle_publication": True,
+            "static_bytes": BUSINESS_RECEIPT_DETAIL_BYTES,
+            "source_layout": "signed_business.rs:GENERAL_BUDGET_RECEIPT_DETAIL; settlement_finish.rs:finish",
+            "deadline_word_unit": "SOURCE_DEPENDENT_UNINTERPRETED", "rows": rows}
+
+
+def decode_business_retire_reason(raw):
+    require(len(raw) == BUSINESS_RETIRE_REASON_BYTES,
+            "unexpected business retire reason extent")
+    words = struct.unpack("<4Q", raw)
+    return {"authoritative": False, "recorded": any(words),
+            "snapshot_may_straddle_publication": True,
+            "static_bytes": BUSINESS_RETIRE_REASON_BYTES,
+            "source_layout": "signed_business.rs:RETIRE_REASON",
+            "rows": [{"cpu_slot": slot, "reason_word": word} for slot, word in enumerate(words)]}
+
+
+def capture_failure_business_observations(elf, parsed, capture):
+    """Optional exact-ELF worker records; only used after the guest failed and stopped."""
+    observations, errors = {}, {}
+    loads = [segment for segment in parsed["segments"] if segment["type"] == 1]
+    for name, filename, extent, decoder in (
+            (BUSINESS_RECEIPT_DETAIL_SYMBOL, BUSINESS_RECEIPT_DETAIL_FILE,
+             BUSINESS_RECEIPT_DETAIL_BYTES, decode_business_receipt_detail),
+            (BUSINESS_RETIRE_REASON_SYMBOL, BUSINESS_RETIRE_REASON_FILE,
+             BUSINESS_RETIRE_REASON_BYTES, decode_business_retire_reason)):
+        try:
+            linked = name
+            if name == BUSINESS_RECEIPT_DETAIL_SYMBOL:
+                names = set(re.findall(
+                    rb"\x00(_ZN12cyxia_kernel3smp10production15signed_business29GENERAL_BUDGET_RECEIPT_DETAIL17h[0-9a-f]{16}E)(?=\x00)",
+                    elf))
+                if not names:
+                    observations[name] = {"authoritative": False,
+                                          "capture_status": "NOT_LINKED_IN_EXACT_ELF"}
+                    continue
+                require(len(names) == 1, "ambiguous business receipt detail symbol spelling")
+                linked = names.pop().decode("ascii")
+            try:
+                location = symbol(elf, linked, loads)
+            except ValueError as error:
+                if name == BUSINESS_RETIRE_REASON_SYMBOL and str(error) == "missing symbol " + linked:
+                    observations[name] = {"authoritative": False,
+                                          "capture_status": "NOT_LINKED_IN_EXACT_ELF"}
+                    continue
+                raise
+            require(type(location["size"]) is int and location["size"] == extent
+                    and type(location["va"]) is int and location["va"] % 8 == 0
+                    and type(location["pa"]) is int and location["pa"] % 8 == 0,
+                    "unexpected optional business observation extent/alignment")
+            location = terminal_mapped_range(loads, location, extent, linked, flags=6)
+            raw = capture(filename, location)
+            observations[name] = {"authoritative": False, "linked_symbol": linked,
+                                  "elf_sha256": sha256(elf).hexdigest(), "location": location,
+                                  "file": filename, "bytes": len(raw),
+                                  "sha256": sha256(raw).hexdigest(), "complete": len(raw) == extent}
+            require(len(raw) == extent, "partial optional business observation")
+            observations[name]["observation"] = decoder(raw)
+        except (OSError, ValueError, RuntimeError, TimeoutError, KeyError, TypeError) as error:
+            errors[name] = str(error)
+    return observations, errors
+
+
+ROLE_FAILURE_SYMBOL = "V040_ROLE_FAILURE"
+ROLE_FAILURE_FILE = "failure-role-worker-reasons.bin"
+ROLE_FAILURE_BYTES = 32
+ROLE_HANDOFF_SYMBOL = "V040_ROLE_HANDOFF"
+ROLE_HANDOFF_FILE = "failure-role-handoff-counters.bin"
+ROLE_HANDOFF_BYTES = 280
+ROLE_DEADLINE_SYMBOL = "V040_ROLE_DEADLINE_DETAIL"
+ROLE_DEADLINE_FILE = "failure-role-deadline-detail.bin"
+ROLE_DEADLINE_BYTES = 112
+ROLE_DEADLINE_MAGIC = 0x43595852444C3031
+ROLE_DEADLINE_GATE_SYMBOL = "V040_ROLE_DEADLINE_GATE"
+ROLE_DEADLINE_GATE_FILE = "failure-role-deadline-gate.bin"
+ROLE_DEADLINE_GATE_BYTES = 40
+ROLE_DEADLINE_GATE_MAGIC = 0x4359585244473031
+
+
+def decode_role_deadline_observation(raw):
+    """First-latched late-settlement tuple; not a cause or terminal proof."""
+    require(len(raw) == ROLE_DEADLINE_BYTES, "unexpected role deadline extent")
+    words = struct.unpack("<14Q", raw)
+    state = words[0]
+    info = {"authoritative": False, "first_fault_proof": False,
+            "causal_phase_proof": False, "static_bytes": ROLE_DEADLINE_BYTES,
+            "source_layout": "signed_business/role_worker.rs:DEADLINE_DETAIL",
+            "publication_state": state, "recorded": False}
+    if state == 0:
+        require(not any(words), "unpublished role deadline tuple is not zero")
+        return {**info, "capture_status": "UNRECORDED"}
+    if state == 1:
+        return {**info, "capture_status": "INCOMPLETE_PUBLICATION"}
+    require(state == 2 and words[1] == ROLE_DEADLINE_MAGIC and words[2] == 1,
+            "unsupported role deadline record")
+    require(1 <= words[3] < 4 and words[10] > words[9] and words[11] > words[10]
+            and words[12] > 0 and 0 < words[13] <= words[11] - words[9],
+            "invalid published role deadline tuple")
+    names = ("cpu_slot", "boot_cpu_topology", "boot_cpu_generation",
+             "credit_sequence", "credit_core_generation", "credit_window",
+             "credit_started_ns", "deadline_ns", "pre_completion_end_ns",
+             "reserved_cpu_ns", "accepted_actual_cpu_ns")
+    return {**info, "capture_status": "PUBLISHED", "recorded": True,
+            "raw_words": list(words), **dict(zip(names, words[3:])),
+            "wall_late_ns": words[11] - words[10]}
+
+
+def decode_role_deadline_gate_observation(raw, parent):
+    """Supplement published by the exact V1 latch; not time or cause attribution."""
+    require(len(raw) == ROLE_DEADLINE_GATE_BYTES, "unexpected role deadline gate extent")
+    words = struct.unpack("<5Q", raw)
+    info = {"authoritative": False, "causal_phase_proof": False,
+            "static_bytes": ROLE_DEADLINE_GATE_BYTES, "recorded": False,
+            "source_layout": "signed_business/role_worker.rs:DEADLINE_GATE",
+            "raw_words": list(words)}
+    if not parent or parent.get("capture_status") != "PUBLISHED":
+        if parent and parent.get("capture_status") == "UNRECORDED":
+            require(not any(words), "unpublished role deadline gate tuple is not zero")
+        return {**info, "capture_status": "NO_PUBLISHED_V1"}
+    require(words[0] == ROLE_DEADLINE_GATE_MAGIC and words[1] == 1,
+            "unsupported role deadline gate tuple")
+    count, first, last = words[2:]
+    require(count <= 108, "role deadline gate count exceeds exact source bound")
+    if count == 0:
+        require(first == 0 and last == 0, "zero role deadline retries have wall samples")
+    else:
+        require(parent["credit_started_ns"] <= first <= last < parent["deadline_ns"]
+                and (count != 1 or first == last),
+                "invalid role deadline failed-claim wall samples")
+    return {**info, "capture_status": "PUBLISHED", "recorded": True,
+            "failed_claim_count": count, "first_failed_claim_wall_ns": first,
+            "last_failed_claim_wall_ns": last, "parent_credit_sequence": parent["credit_sequence"],
+            "parent_cpu_slot": parent["cpu_slot"]}
+
+
+def decode_role_failure_observation(raw):
+    """Existing per-physical-slot failure-only stores; not first-latched."""
+    require(len(raw) == ROLE_FAILURE_BYTES, "unexpected role failure extent")
+    words = struct.unpack("<4Q", raw)
+    reason_labels = ("UNRECORDED", "Instance", "Clock", "Scheduler",
+                     "Deadline", "Gate", "Execution")
+    require(all(word < len(reason_labels) for word in words),
+            "unsupported role worker failure word")
+    return {"authoritative": False, "first_fault_proof": False,
+            "recorded": any(words), "static_bytes": ROLE_FAILURE_BYTES,
+            "source_layout": "signed_business/role_worker.rs:FAILURE",
+            "zero_does_not_exclude_other_fatal_paths": True,
+            "rows": [{"cpu_slot": slot, "reason_word": word, "label": reason_labels[word]}
+                     for slot, word in enumerate(words)]}
+
+
+def decode_role_handoff_observation(raw):
+    """Existing relaxed counters, not an atomic transaction or acceptance proof."""
+    require(len(raw) == ROLE_HANDOFF_BYTES, "unexpected role handoff extent")
+    words = struct.unpack("<35Q", raw)
+    return {
+        "authoritative": False, "recorded": any(words),
+        "consistent_snapshot_proof": False,
+        "role_handoff_or_qualification_proof": False,
+        "source_layout": "signed_resident/role_handoff.rs:COUNTS",
+        "static_bytes": ROLE_HANDOFF_BYTES, "raw_words": list(words),
+        "published_offers": words[0], "withdrawals": words[1],
+        "merged_remote_paid_receipts": words[2], "returned_endpoint_results": words[3],
+        "architectural_entries_by_slot": list(words[4:8]),
+        "architectural_captures_by_slot": list(words[8:12]),
+        "settled_actor_cpu_ns_by_slot": list(words[12:16]),
+        "zero_answer_endpoint_results_by_slot": list(words[16:20]),
+        "local_settled_grants": words[20],
+        "remote_context_grants_by_slot": list(words[21:25]),
+        "remote_returns_by_slot": list(words[25:29]),
+        "successful_nonempty_sends_by_slot": list(words[29:33]),
+        "remote_preflight_denials": words[33],
+        "remote_endpoint_turns_without_answer": words[34],
+    }
+
+
+def capture_failure_role_observations(elf, parsed, capture):
+    """Only inspect the exact exported statics in the failed stopped ELF."""
+    observations, errors = {}, {}
+    loads = [segment for segment in parsed["segments"] if segment["type"] == 1]
+    for name, filename, extent, decoder in (
+            (ROLE_FAILURE_SYMBOL, ROLE_FAILURE_FILE, ROLE_FAILURE_BYTES,
+             decode_role_failure_observation),
+            (ROLE_HANDOFF_SYMBOL, ROLE_HANDOFF_FILE, ROLE_HANDOFF_BYTES,
+             decode_role_handoff_observation),
+            (ROLE_DEADLINE_SYMBOL, ROLE_DEADLINE_FILE, ROLE_DEADLINE_BYTES,
+             decode_role_deadline_observation),
+            (ROLE_DEADLINE_GATE_SYMBOL, ROLE_DEADLINE_GATE_FILE, ROLE_DEADLINE_GATE_BYTES,
+             lambda raw: decode_role_deadline_gate_observation(
+                 raw, observations.get(ROLE_DEADLINE_SYMBOL, {}).get("observation")))):
+        try:
+            try:
+                location = symbol(elf, name, loads)
+            except ValueError as error:
+                if str(error) == "missing symbol " + name:
+                    observations[name] = {"authoritative": False,
+                                          "capture_status": "NOT_LINKED_IN_EXACT_ELF"}
+                    continue
+                raise
+            require(type(location["size"]) is int and location["size"] == extent
+                    and type(location["va"]) is int and location["va"] % 8 == 0
+                    and type(location["pa"]) is int and location["pa"] % 8 == 0,
+                    "unexpected optional role observation extent/alignment")
+            location = terminal_mapped_range(loads, location, extent, name, flags=6)
+            raw = capture(filename, location)
+            observations[name] = {"authoritative": False, "linked_symbol": name,
+                                  "elf_sha256": sha256(elf).hexdigest(), "location": location,
+                                  "file": filename, "bytes": len(raw),
+                                  "sha256": sha256(raw).hexdigest(), "complete": len(raw) == extent}
+            require(len(raw) == extent, "partial optional role observation")
+            observations[name]["observation"] = decoder(raw)
+        except (OSError, ValueError, RuntimeError, TimeoutError, KeyError, TypeError) as error:
+            errors[name] = str(error)[:1024]
     return observations, errors
 
 
@@ -1020,13 +1261,16 @@ def read_active_report(qmp, location):
     return bytes(raw)
 
 
-def freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline):
+def freeze_complete_capture(qmp, stopped_serial_read, decoder, snapshot, deadline, *,
+                            running_serial_read=None):
     """Freeze this VM at a complete UART frame, within its original deadline.
 
-    QMP stop can interrupt CPU0 while it writes a frame's CRC. Resume only
-    that same VM to finish publication; never reset the workload or accept a
-    partial frame. Retain each stopped report for failure diagnosis and return
-    only the freshly read report from the final complete-frame stop.
+    A stopped CPU0 may have published only part of a frame. Retain the
+    stopped snapshot, then drain that incomplete tail while the same VM
+    runs. Do not repeatedly stop/snapshot an unchanged partial frame.
+    Active UART can only trigger a fresh stopped capture, never a verdict.
+    Legacy callers without a running-safe reader retain the bounded stopped
+    polling path; the stopped-only callback is never called on a running VM.
     """
     previous = qmp.deadline
     end = deadline if previous is None else min(deadline, previous)
@@ -1034,21 +1278,42 @@ def freeze_complete_capture(qmp, serial_read, decoder, snapshot, deadline):
     try:
         while time.monotonic() < end:
             qmp.execute("stop")
+            if time.monotonic() >= end:
+                break
             raw = snapshot()
-            serial_read()
+            if time.monotonic() >= end:
+                break
+            stopped_serial_read()
             require(not decoder.loss and not decoder.corrupt,
                     "native UART evidence is incomplete or corrupt")
+            if time.monotonic() >= end:
+                break
             if not decoder.buffer:
-                if time.monotonic() >= end:
-                    break
                 return raw
             qmp.execute("cont")
-            remaining = end - time.monotonic()
-            if remaining > 0:
+            if running_serial_read is None:
+                remaining = end - time.monotonic()
+                if remaining > 0:
+                    time.sleep(min(0.05, remaining))
+                continue
+            # A stopped read cannot complete an in-flight publication.
+            # Keep the original limit while the same VM runs; only a
+            # complete active tail justifies another fresh stopped snapshot.
+            while decoder.buffer:
+                remaining = end - time.monotonic()
+                if remaining <= 0:
+                    break
                 time.sleep(min(0.05, remaining))
+                if time.monotonic() >= end:
+                    break
+                running_serial_read()
+                require(not decoder.loss and not decoder.corrupt,
+                        "native UART evidence is incomplete or corrupt")
+                if time.monotonic() >= end:
+                    break
         raise TimeoutError("complete UART capture did not finish before the capture deadline")
     finally:
-        # Cleanup can still quit a timed-out VM; it never changes the verdict.
+        # Cleanup can still stop/quit a timed-out VM; it never changes the verdict.
         qmp.deadline = previous
 
 
@@ -1326,6 +1591,23 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                     if registers or register_errors:
                         result["failure_worker_registers"] = registers
                         result["failure_worker_register_capture_errors"] = register_errors
+                    business, business_errors = capture_failure_business_observations(elf, parsed, capture_stack)
+                    result["failure_business_observations"] = business
+                    result["failure_business_observation_errors"] = business_errors
+                    roles, role_errors = capture_failure_role_observations(elf, parsed, capture_stack)
+                    result["failure_role_observations"] = roles
+                    result["failure_role_observation_errors"] = role_errors
+                    first_error, first_error_errors = capture_scratch_first_error(elf, qmp, capture_stack)
+                    result["failure_scratch_first_error"] = first_error
+                    result["failure_scratch_first_error_capture_errors"] = first_error_errors
+                    wait, wait_errors = capture_wait_attribution(elf, qmp, capture_stack)
+                    result["failure_wait_attribution"] = wait
+                    result["failure_wait_attribution_capture_errors"] = wait_errors
+                    if legacy_retirement_state_observation.applies(workload):
+                        states, state_errors = legacy_retirement_state_observation.capture_legacy_retirement_states(
+                            elf, qmp, capture_stack)
+                        result["failure_legacy_retirement_states"] = states
+                        result["failure_legacy_retirement_state_capture_errors"] = state_errors
             finally:
                 qmp.deadline = previous
 
@@ -1345,13 +1627,19 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                     result["terminal_failure_snapshot_error"] = str(error)
             return "guest reported " + marker + " during " + phase
 
-        def stopped_serial_read():
+        def checked_capture_serial_read(phase):
             serial_read()
             marker = guest_failure_marker(serial, raw_serial)
             if marker:
                 # A partial panic frame cannot send a terminal VM through
-                # the ordinary CRC-completion resume loop until timeout.
-                raise ValueError(failure_snapshot(marker, "stopped_uart_capture"))
+                # the ordinary CRC-completion loop until timeout.
+                raise ValueError(failure_snapshot(marker, phase))
+
+        def stopped_serial_read():
+            checked_capture_serial_read("stopped_uart_capture")
+
+        def running_serial_read():
+            checked_capture_serial_read("running_uart_drain")
 
         try:
             proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -1403,7 +1691,8 @@ def run(qemu_binary, kernel, fixture, output, timeout=30, *, workload=None,
                         # state, rather than infer OFF from the host environment.
                         time.sleep(0.05)
                         continue
-                    stable = freeze_complete_capture(qmp, stopped_serial_read, decoder, snapshot, deadline)
+                    stable = freeze_complete_capture(qmp, stopped_serial_read, decoder, snapshot, deadline,
+                                                     running_serial_read=running_serial_read)
                     require(struct.unpack_from("<5Q", stable) == struct.unpack_from("<5Q", observed),
                             "protected process identity/state changed during UART capture")
                     report_reader = verify_report if workload is None else workload.verify_report

@@ -409,7 +409,8 @@ def observe(qmp, directory, locations, case, deadline, *, sample_host=None):
                                             dump("transfers", "active-transfers.bin")
                                             if snapshots else None)
             if ready:
-                sample = freeze_complete_capture(qmp, read_serial, decoder, snapshot, deadline)
+                sample = freeze_complete_capture(qmp, read_serial, decoder, snapshot, deadline,
+                                                 running_serial_read=read_serial)
                 if case == "cpu0-rt":
                     # A new RELEASE can arrive between readiness and stop.
                     if periodic_boundary(events):

@@ -1,10 +1,10 @@
 name: V303 opt-in Futex custody
 on:
   push:
-    branches: ['ci/resume-content-shell-3d694279-j10']
+    branches: ['work/v0.4.0-20261225']
     paths: ['crates/posix/src/futex.rs', 'crates/posix/Cargo.toml', 'Cargo.lock', '.github/workflows/v0303-futex-candidate.yml']
   pull_request:
-    branches: ['ci/resume-content-shell-3d694279-j10']
+    branches: ['work/v0.4.0-20261225']
     paths: ['crates/posix/src/futex.rs', 'crates/posix/Cargo.toml', 'Cargo.lock', '.github/workflows/v0303-futex-candidate.yml']
 permissions:
   contents: read
@@ -47,7 +47,7 @@ jobs:
           print('Exact named Futex component tests:', len(expected))
           PY
       - name: Reproduce pre-fix behavior with identical inline test module (R301 only)
-        if: github.event_name == 'pull_request' && (github.event.pull_request.number == 308 || github.head_ref == 'work/v0303-unified-prs-20261214')
+        if: github.event_name == 'pull_request' && github.base_ref == 'ci/resume-content-shell-3d694279-j10' && (github.event.pull_request.number == 308 || github.head_ref == 'work/v0303-unified-prs-20261214')
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |

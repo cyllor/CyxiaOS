@@ -123,6 +123,12 @@ WORKER_UNOBSERVED = (1 << 64) - 1
 RESIDENT_FENCE_SYMBOL = "V0303_RESIDENT_FENCE_OBSERVATION"
 RESIDENT_FENCE_MAGIC = 0x43595852464E4331
 RESIDENT_FENCE_BYTES = 10 * 8
+COORDINATION_OVERRUN_NAME = "cpu0-coordination-overrun"
+COORDINATION_OVERRUN_SYMBOL = "V040_CPU0_COORDINATION_OVERRUN"
+COORDINATION_OVERRUN_BYTES = 18 * 8
+COORDINATION_OVERRUN_MAGIC = 0x43595852434F4F31
+COORDINATION_OVERRUN_FILE = "native-" + COORDINATION_OVERRUN_NAME + ".bin"
+COORDINATION_OVERRUN_UNKNOWN = (1 << 64) - 1
 RESIDENT_FENCE_FIELDS = ("state", "magic", "version", "origin", "kind", "a", "b", "c", "d",
                          "last_accounted_wall_ns")
 RESIDENT_FENCE_ERRORS = ("Invalid", "Busy", "Stale", "Expired", "Denied", "Exhausted", "NotReady", "Clock")
@@ -633,9 +639,10 @@ class DynamicWorkload:
                      ROOT / "tools/file_worker_observation.py",
                      ROOT / "tools/native_application_observation.py")
     optional_observation_reports = frozenset(("dynamic-file-custody", "dynamic-worker-observation",
-                                               "resident-fence-observation", "unmap-preflight-observation",
+                                               "resident-fence-observation", COORDINATION_OVERRUN_NAME,
+                                               "unmap-preflight-observation",
                                                "application-observation", "application-cpu-observation")) | frozenset(file_worker_observation.REPORTS)
-    failure_only_observation_reports = frozenset(file_worker_observation.REPORTS)
+    failure_only_observation_reports = frozenset(file_worker_observation.REPORTS) | {COORDINATION_OVERRUN_NAME}
     failure_register_cpus = (3,)
 
     def __init__(self, inputs, *, generation=1):
@@ -656,6 +663,80 @@ class DynamicWorkload:
                                             native_application_observation.CPU_BYTES),
         })
         self.manifest = None
+        self.coordination_location = None
+        self.coordination_location_error = "coordination observation not bound to exact ELF"
+        self.coordination_elf_sha256 = None
+        self.coordination_capture_directory = None
+
+    def bind_coordination_observation(self, kernel):
+        """Register only a uniquely mapped writable optional failure export."""
+        self.extra_reports.pop(COORDINATION_OVERRUN_NAME, None)
+        self.coordination_location = None
+        self.coordination_elf_sha256 = sha256(kernel).hexdigest()
+        try:
+            parsed = decode_elf(kernel)
+            loads = [segment for segment in parsed["segments"] if segment["type"] == 1]
+            location = process_fixture.symbol(kernel, COORDINATION_OVERRUN_SYMBOL, loads)
+            require(type(location["size"]) is int and location["size"] == COORDINATION_OVERRUN_BYTES
+                    and type(location["va"]) is int and location["va"] % 8 == 0
+                    and type(location["pa"]) is int and location["pa"] % 8 == 0,
+                    "unexpected coordination overrun observation extent/alignment")
+            mapped = process_fixture.terminal_mapped_range(
+                loads, location, COORDINATION_OVERRUN_BYTES,
+                COORDINATION_OVERRUN_SYMBOL, flags=6)
+            va, pa = mapped["va"], mapped["pa"]
+            containing = [load for load in loads if load["va"] <= va
+                          and va + COORDINATION_OVERRUN_BYTES <= load["va"] + load["mem"]]
+            require(len(containing) == 1 and containing[0]["flags"] & 7 == 6,
+                    "coordination observation is not unique writable non-executable storage")
+            physical = [load for load in loads if load["mem"] > 0
+                        and load["pa"] < pa + COORDINATION_OVERRUN_BYTES
+                        and pa < load["pa"] + load["mem"]]
+            require(len(physical) == 1 and physical[0] is containing[0],
+                    "coordination observation has physical overlap")
+            self.coordination_location = mapped
+        except (ValueError, KeyError, TypeError, struct.error) as error:
+            self.coordination_location_error = str(error)
+            return
+        self.coordination_location_error = None
+        # Shared capture resolves this same immutable ELF again and appends it
+        # after the existing mandatory and optional exports.
+        self.extra_reports[COORDINATION_OVERRUN_NAME] = (
+            COORDINATION_OVERRUN_SYMBOL, COORDINATION_OVERRUN_BYTES)
+
+    def coordination_observation(self, captures, resident):
+        """Bind raw stopped bytes to the preflight mapping, never a verdict."""
+        result = {"authoritative": False, "linked_symbol": COORDINATION_OVERRUN_SYMBOL,
+                  "elf_sha256": self.coordination_elf_sha256, "causal_phase_proof": False}
+        if self.coordination_location is None:
+            return {**result, "capture_status": "UNBOUND_EXACT_ELF",
+                    "decode_error": self.coordination_location_error}
+        result["location"] = self.coordination_location
+        raw = captures.get(COORDINATION_OVERRUN_NAME)
+        if raw is None and self.coordination_capture_directory is not None:
+            # A short pmemsave remains on disk even when the common exact
+            # capture rejected it. Read at most extent+1 from this new run's
+            # own diagnostic file; do not consume any additional QMP time.
+            try:
+                with (Path(self.coordination_capture_directory) / COORDINATION_OVERRUN_FILE).open("rb") as stream:
+                    raw = stream.read(COORDINATION_OVERRUN_BYTES + 1)
+            except OSError:
+                pass
+        if type(raw) is not bytes:
+            return {**result, "decode_error": "coordination overrun readback absent"}
+        if len(raw) > COORDINATION_OVERRUN_BYTES:
+            return {**result, "file": COORDINATION_OVERRUN_FILE,
+                    "complete": False, "bytes_observed_at_least": len(raw),
+                    "decode_error": "oversized coordination overrun readback"}
+        result.update(file=COORDINATION_OVERRUN_FILE, bytes=len(raw),
+                      sha256=sha256(raw).hexdigest(), complete=len(raw) == COORDINATION_OVERRUN_BYTES)
+        try:
+            observation = decode_coordination_overrun_observation(raw, resident)
+        except ValueError as error:
+            result["decode_error"] = str(error)
+        else:
+            result["observation"] = observation
+        return result
 
     def contract(self, raw, parsed):
         bootstrap = process_fixture.workload_contract(raw, parsed)
@@ -748,6 +829,7 @@ class DynamicWorkload:
                      "native-owner-runtime.bin", "native-owner-runtime.sig", *OUTPUT_NAMES[:2], *OWNER_OUTPUT_NAMES):
             require((catalog / name).read_bytes() in kernel, "kernel lacks actual dynamic input: " + name)
         self.manifest = manifest
+        self.bind_coordination_observation(kernel)
 
     def verify_report(self, raw):
         require(type(raw) is bytes and len(raw) == process_fixture.REPORT_BYTES,
@@ -795,6 +877,7 @@ class DynamicWorkload:
         except ValueError as error:
             resident = {"authoritative": False, "decode_error": str(error)}
         result["resident-fence-observation"] = resident
+        result[COORDINATION_OVERRUN_NAME] = self.coordination_observation(captures, resident)
         try:
             unmap = decode_unmap_preflight_observation(captures.get("unmap-preflight-observation", b""))
         except ValueError as error:
@@ -980,6 +1063,74 @@ def decode_resident_fence_observation(raw):
             "interpretation": "FIRST_CPU0_CONTAINMENT_OBSERVATION_NOT_A_VERDICT"}
 
 
+def decode_coordination_overrun_observation(raw, resident):
+    """Read the accepted ledger debit observation without claiming causality."""
+    require(type(raw) is bytes and len(raw) == COORDINATION_OVERRUN_BYTES,
+            "incomplete optional coordination overrun observation")
+    words = struct.unpack("<18Q", raw)
+    state = words[0]
+    info = {"authoritative": False, "causal_phase_proof": False, "raw_words": list(words),
+            "state": state, "recorded": False, "publication_complete": False,
+            "static_bytes": COORDINATION_OVERRUN_BYTES}
+    if state == 0:
+        require(not any(words), "unclaimed coordination overrun contains payload")
+        return {**info, "capture_status": "UNRECORDED"}
+    if state == 1:
+        return {**info, "capture_status": "INCOMPLETE_PUBLICATION"}
+    require(state == 2 and words[1] == COORDINATION_OVERRUN_MAGIC and words[2] == 1,
+            "unsupported coordination overrun record")
+    origin, actual, ended, crossed, window, flags = words[3:9]
+    after, prior, limits = words[9:12], words[12:15], words[15:18]
+    require(origin in (1, 2, 3) and crossed in (0, 1) and flags in (0, 1, 3),
+            "invalid coordination overrun origin, crossed or validity flags")
+    require(limits == (70_000_000, 8_000_000, 2_000_000),
+            "unsupported coordination overrun source limits")
+    after_valid, prior_valid = bool(flags & 1), bool(flags & 2)
+    valid_window = window in (ended // 100_000_000, max(0, ended - 1) // 100_000_000)
+    ordered_after = after[0] >= after[1] >= after[2]
+    if after_valid:
+        # The validity bit distinguishes observed u64::MAX from the raw
+        # unknown sentinel; checked ledger sums can legitimately equal MAX.
+        require(valid_window and ordered_after,
+                "invalid current-window coordination counters")
+    else:
+        require(after[0] == COORDINATION_OVERRUN_UNKNOWN or not valid_window or not ordered_after,
+                "inconsistent current-window coordination validity")
+    if prior_valid:
+        require(not crossed and all(value >= actual for value in after)
+                and prior == tuple(value - actual for value in after),
+                "invalid coordination prior counter derivation")
+    else:
+        require(prior == (COORDINATION_OVERRUN_UNKNOWN,) * 3,
+                "unavailable coordination prior counters must be unknown")
+        require(not after_valid or crossed or any(value < actual for value in after),
+                "inconsistent noncrossed coordination prior validity")
+    if after_valid and not crossed:
+        require(any(value > limit for value, limit in zip(after, limits, strict=True)),
+                "noncrossed coordination overrun counters do not exceed a limit")
+    determinant = {"used": actual, "ended": ended, "crossed": bool(crossed)}
+    matches_v1 = bool(isinstance(resident, dict) and resident.get("publication_complete") is True
+                      and resident.get("origin_name") == "fence"
+                      and resident.get("kind_name") == "coordination"
+                      and resident.get("payload") == determinant)
+    result = {**info, "capture_status": "PUBLISHED", "recorded": True,
+              "publication_complete": True, "origin": origin,
+              "origin_name": ("sample_gap", "finish_cpu0_turn", "account_idle")[origin - 1],
+              "actual_delta_ns": actual, "ended_ns": ended, "crossed_window": bool(crossed),
+              "after_valid": after_valid, "prior_valid": prior_valid,
+              "same_fault_fields_match": matches_v1,
+              "association_is_not_causal_proof": True,
+              "interpretation": "OBSERVATION_ONLY_NOT_LEDGER_OR_TERMINAL_AUTHORITY"}
+    fields = ("total", "coordination_class", "kernel_coordination")
+    result["limits_ns"] = dict(zip(fields, limits, strict=True))
+    if after_valid:
+        result["accounted_window"] = window
+        result["after_unavailable_credit_ns"] = dict(zip(fields, after, strict=True))
+    if prior_valid:
+        result["prior_unavailable_credit_ns"] = dict(zip(fields, prior, strict=True))
+    return result
+
+
 def decode_worker_observation(raw):
     """Decode one frozen CPU2 retirement observation, never a success verdict.
 
@@ -1144,6 +1295,7 @@ def main():
                 from linux_process_native_ci import qemu_identity
             qemu = qemu_identity(args.qemu_source.resolve(), args.qemu.resolve())
             workload = DynamicWorkload({})
+            workload.coordination_capture_directory = args.output
             result = process_fixture.run(args.qemu, args.kernel, args.fixture, args.output,
                                          args.timeout, workload=workload,
                                          extended_diagnostic=args.command == "diagnose")

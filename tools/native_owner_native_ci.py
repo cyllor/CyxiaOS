@@ -1023,13 +1023,28 @@ class NativeWorkload:
                                    "recorded": None, "current_custody": "UNKNOWN",
                                    "completion": "UNKNOWN", "decode_error": str(error)}
             result["fork_retirement_first_trigger"] = fork_retirement
-        if self.case == "runtime-parallel":
+        if self.case in ("runtime-parallel", "runtime-fork-vm"):
             # A nonzero protected exit precedes verify_extra(). Retain the
             # counters already captured by QMP even on that rejection path.
+            # Fork-VM uses this same report: its counters are not a VM cursor.
             try:
-                result["parallel_progress"] = decode_parallel_progress(captures.get("parallel", b""))
+                raw = captures.get("parallel", b"")
+                progress = decode_parallel_progress(raw)
+                if self.case == "runtime-fork-vm":
+                    require(not any(struct.unpack("<12Q", raw)[8:]),
+                            "unexpected reserved native parallel fields")
             except ValueError as error:
-                result["parallel_progress"] = {"authoritative": False, "decode_error": str(error)}
+                progress = {"authoritative": False, "decode_error": str(error)}
+            if self.case == "runtime-fork-vm":
+                # Add only an observation; the required parallel report and
+                # verify_parallel() acceptance checks remain unchanged.
+                recorded = progress.get("recorded", False)
+                progress.update(recorded=recorded, atomic_snapshot=False,
+                                capture_status="OBSERVED" if recorded else "UNBOUND",
+                                scope="STOPPED_GROUP_COUNTERS_NOT_VM_CURSOR",
+                                vm_cursor_proof=False, retirement_proof=False,
+                                causal_phase_proof=False)
+            result["parallel_progress"] = progress
         if self.case in (*JIT_CASES, *PROVIDER_CASES, "runtime-parallel"):
             try:
                 observation = decode_jit_diagnostic(captures.get("jit-diagnostic", b""))
@@ -1270,6 +1285,19 @@ def run(args):
                                     "terminal_stack_capture_errors"):
                     if observation in captured:
                         report[observation] = captured[observation]
+                if args.case == "runtime-arena":
+                    from native_owner_arena_fixture import bind_progress_to_signed_build
+                    try:
+                        report["arena_constructor_build_observation"] = bind_progress_to_signed_build(
+                            (output / "guest/native-arena-progress-diagnostic.bin").read_bytes(),
+                            (output / "kernel.elf").read_bytes(),
+                            (output / "source-inputs.json").read_bytes(),
+                            (output / "fixture/catalog/lifecycle-packages.sig").read_bytes(),
+                            report, captured)
+                    except OSError:
+                        report["arena_constructor_build_observation"] = {
+                            "authoritative": False, "causal_phase_proof": False,
+                            "capture_status": "UNBOUND", "returned_errno": "UNKNOWN"}
                 if "error" in captured:
                     report["guest_error"] = captured["error"]
                 if args.case == "runtime-parallel" and report["status"] == "FAIL":

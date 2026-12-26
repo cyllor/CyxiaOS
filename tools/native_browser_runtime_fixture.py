@@ -247,6 +247,7 @@ class BrowserWorkload(sdk.DynamicWorkload):
         for name in (*sdk.OUTPUT_NAMES[:2], *sdk.OWNER_OUTPUT_NAMES):
             require((catalog / name).read_bytes() in kernel, "missing browser input " + name)
         require(self.rows == prepared["native_inputs"]["objects"], "object receipt changed")
+        self.bind_coordination_observation(kernel)
 
     def verify_extra(self, captures, protected):
         require(protected["status"] == "PASS" and protected["state"] == 4, "root not retired")
@@ -496,7 +497,9 @@ def main():
                           "production_authority": False, "report": root, "native_reports": reports}))
         return
     qemu = qemu_identity(args.qemu_source.resolve(), args.qemu.resolve())
-    result = process.run(args.qemu, args.kernel, args.fixture, args.output, 120, workload=workload({}))
+    work = workload({})
+    work.coordination_capture_directory = args.output
+    result = process.run(args.qemu, args.kernel, args.fixture, args.output, 120, workload=work)
     require(qemu == qemu_identity(args.qemu_source.resolve(), args.qemu.resolve()), "QEMU changed")
     with (args.output / "qemu-source.json").open("x") as stream:
         json.dump(qemu, stream, indent=2)
