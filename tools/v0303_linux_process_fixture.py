@@ -251,6 +251,8 @@ def capture_failure_startup_observations(elf, parsed, capture):
             except ValueError as error:
                 if name in (BLOCK_BUDGET_OBSERVATION_SYMBOL, CONSOLE_TURN_OBSERVATION_SYMBOL) and str(error) == "missing symbol " + name:
                     # Optional observers are absent outside their enabled compositions.
+                    observations[name] = {"authoritative": False,
+                                          "capture_status": "NOT_LINKED_IN_EXACT_ELF"}
                     continue
                 raise
             extent = location["size"]

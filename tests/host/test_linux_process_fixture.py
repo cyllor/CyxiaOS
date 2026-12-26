@@ -1229,5 +1229,46 @@ class FailureBudgetTraceBoundsTests(unittest.TestCase):
                 self.assertIn("cpu0-budget-trace", errors)
 
 
+
+class FailureStartupOptionalCoverageTests(unittest.TestCase):
+    def test_exact_missing_optional_observers_are_not_capture_errors(self):
+        parsed, _ = TerminalDiagnosticTests.layout()
+        load = parsed["segments"][0]
+        location = {"va": load["va"] + 0x9000, "pa": load["pa"] + 0x9000,
+                    "size": 8}
+        optional = (fixture.BLOCK_BUDGET_OBSERVATION_SYMBOL,
+                    fixture.CONSOLE_TURN_OBSERVATION_SYMBOL)
+        captured = []
+
+        def lookup(_elf, name, _loads):
+            if name in optional:
+                raise ValueError("missing symbol " + name)
+            return location
+
+        def capture(filename, mapped):
+            captured.append(filename)
+            return bytes(mapped["size"])
+
+        with patch.object(fixture, "symbol", side_effect=lookup):
+            observations, errors = fixture.capture_failure_startup_observations(
+                b"exact-kernel", parsed, capture)
+        self.assertEqual(errors, {})
+        self.assertEqual(captured, ["failure-startup-wait-trace.bin", "failure-irq-timing.bin"])
+        for name in optional:
+            self.assertEqual(observations[name], {"authoritative": False,
+                "capture_status": "NOT_LINKED_IN_EXACT_ELF"})
+        self.assertTrue(observations["V020_SIGNED_STARTUP_WAIT_TRACE"]["complete"])
+        self.assertTrue(observations["V020_IRQ_TIMING"]["complete"])
+
+    def test_other_symbol_failure_stays_a_capture_error(self):
+        parsed, _ = TerminalDiagnosticTests.layout()
+        with patch.object(fixture, "symbol", side_effect=ValueError("malformed exact ELF")):
+            observations, errors = fixture.capture_failure_startup_observations(
+                b"exact-kernel", parsed, lambda *args: self.fail("unresolved symbol must not read memory"))
+        self.assertEqual(observations, {})
+        self.assertEqual(len(errors), 4)
+        self.assertTrue(all(value == "malformed exact ELF" for value in errors.values()))
+
+
 if __name__ == "__main__":
     unittest.main()
