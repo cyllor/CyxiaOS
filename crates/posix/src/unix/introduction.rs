@@ -183,7 +183,7 @@ impl UnixSockets {
         description: u64,
     ) -> Result<(), Errno> {
         let (index, side) = self.stream(browser, handle)?;
-        let connection = self.connections[index].as_mut().ok_or(Errno::Badf)?;
+        let connection = self.connections[index].as_deref_mut().ok_or(Errno::Badf)?;
         let pair = connection.introduction.as_mut().ok_or(Errno::Perm)?;
         let entry = &mut self.endpoints[handle.slot()];
         if pair.browser != browser
@@ -266,7 +266,7 @@ impl UnixSockets {
         sink: &mut impl FnMut(crate::ancillary::Ticket),
     ) {
         let entry = &self.endpoints[slot];
-        let Some(endpoint) = entry.endpoint else {
+        let Some(endpoint) = entry.endpoint.as_deref() else {
             return;
         };
         if owner == 0 || (endpoint.owner != owner && !entry.exec_holders.contains(&owner)) {
@@ -275,7 +275,7 @@ impl UnixSockets {
         let Kind::Connected { connection, side } = endpoint.kind else {
             return;
         };
-        let Some(c) = self.connections[connection].as_mut() else {
+        let Some(c) = self.connections[connection].as_deref_mut() else {
             return;
         };
         let Some(p) = c.introduction.as_mut() else {

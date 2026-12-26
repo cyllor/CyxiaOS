@@ -110,8 +110,8 @@ const _: () = assert!(
     cyxia_posix::OPEN_MAX == 128
         && cyxia_posix::open_description::CAPACITY
             == if cfg!(feature = "v0303-desktop-chrome-selftest") { 1024 } else { 512 }
-        && cyxia_posix::unix::ENDPOINTS == 160
-        && cyxia_posix::unix::CONNECTIONS == 80
+        && cyxia_posix::unix::ENDPOINTS == if cfg!(feature = "fusion-chromium-internet") { 224 } else { 160 }
+        && cyxia_posix::unix::CONNECTIONS == cyxia_posix::unix::ENDPOINTS / 2
         && cyxia_posix::shared_memory::OBJECTS
             == if cfg!(feature = "fusion-chromium-internet") {
                 256

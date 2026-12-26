@@ -442,8 +442,8 @@ impl Process<'_> {
             129 => Err(-3),
             173 => Ok(match pid {
                 owner::PID => 1,
-                owner::RENDERER if self.ipc.zygote_retired() => 1,
-                owner::RENDERER => owner::CHILD,
+                r if owner::renderer(r) && self.ipc.zygote_retired() => 1,
+                r if owner::renderer(r) => owner::CHILD,
                 _ => owner::PID,
             }),
             _ => return None,
@@ -466,6 +466,12 @@ impl Process<'_> {
         self.p.fd.fill(None);
         self.p.display.fill(false);
         self.p.descriptions.fill(0);
-        self.p.owner.record_exit(root, code)
+        self.p.owner.record_exit(root, code)?;
+        #[cfg(feature = "fusion-chromium-internet")]
+        if owner::renderer(self.p.owner.pid) {
+            // The exit receipt outlives the mappings. Do not recycle the PID.
+            self.vm.finish();
+        }
+        Ok(())
     }
 }

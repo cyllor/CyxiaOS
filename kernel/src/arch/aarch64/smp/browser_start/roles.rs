@@ -340,6 +340,15 @@ pub(in super::super) fn check_fork_packet(
         n += 1;
     });
     check_arguments(2, argc, &mut args)?;
+    // Reject unsupported background extension roles before handing a
+    // packet to the zygote. A failed child-side fork ends its session.
+    #[cfg(feature = "fusion-chromium-internet")]
+    if arguments[..n]
+        .split(|&b| b == 0)
+        .any(|arg| arg == b"--extension-process")
+    {
+        return Err(-13);
+    }
     let timezone = p.string(2).ok_or(-22i64)?;
     if timezone.is_empty()
         || timezone.len() > 256
@@ -392,12 +401,12 @@ impl Registration {
     ) -> Result<ExecPlan<'a>> {
         let launch = self.inspect_launch(root, source)?;
         let pid = match launch.role {
-            2 => super::RENDERER,
+            2 => self.next_renderer().ok_or(-13i64)?,
             3 => super::NETWORK,
             4 => super::GRAPHICS,
             _ => return Err(-13),
         };
-        if mojo == 0 || self.launched & (1 << launch.role) != 0 {
+        if mojo == 0 || (launch.role != 2 && self.launched & (1 << launch.role) != 0) {
             return Err(-13);
         }
         Ok(ExecPlan {
@@ -474,7 +483,7 @@ impl Registration {
         reply: &mut [u8; 4096],
     ) -> Result<()> {
         let binding = self.exec.as_mut().ok_or(-13i64)?;
-        if self.pid != super::RENDERER
+        if !super::renderer(self.pid)
             || plan.pid != self.pid
             || binding.role != 2
             || plan.role != 2
@@ -534,7 +543,7 @@ impl Registration {
             return Err(-13);
         }
         self.sequence.record(binding.sequence);
-        self.launched |= 1 << binding.role;
+        self.launched |= 1 << launch_bit(binding.role, child.pid);
         binding.committed = true;
         reply[168..176].copy_from_slice(&child.pid.to_le_bytes());
         Ok(())
@@ -542,6 +551,14 @@ impl Registration {
 }
 
 use cyxia_posix::process_identity::{ExitStatus, WNOWAIT};
+
+fn launch_bit(role: u64, pid: u64) -> u64 {
+    if role == 2 {
+        2 + super::renderer_slot(pid).expect("validated renderer") as u64
+    } else {
+        role
+    }
+}
 
 impl Registration {
     pub(in super::super) fn alive(&self, root: u64) -> bool {
@@ -568,10 +585,10 @@ impl Registration {
             (PID, CHILD) => 1,
             (PID, super::GRAPHICS) => 4,
             (PID, super::NETWORK) => 3,
-            (CHILD, super::RENDERER) => 2,
+            (CHILD, pid) if super::renderer(pid) => 2,
             _ => return false,
         };
-        self.launched & (1 << role) != 0
+        self.launched & (1 << launch_bit(role, child.pid)) != 0
             && match child.exec.as_ref() {
                 Some(e) => e.committed && e.parent == root && e.role == role,
                 None => role == 1,

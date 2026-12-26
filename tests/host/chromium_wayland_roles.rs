@@ -13,6 +13,15 @@ mod clock {
 }
 #[path = "../../kernel/src/arch/aarch64/smp/browser_start/ipc.rs"]
 mod ipc;
+#[cfg(feature = "fusion-chromium-internet")]
+#[path = "../../kernel/src/arch/aarch64/smp/browser_start/pair_retry.rs"]
+mod pair_retry;
+#[cfg(feature = "fusion-chromium-internet")]
+#[path = "../../kernel/src/arch/aarch64/smp/browser_start/renderer_frames.rs"]
+mod renderer_frames;
+#[cfg(feature = "fusion-chromium-internet")]
+#[path = "../../kernel/src/arch/aarch64/smp/browser_start/session.rs"]
+mod session;
 #[path = "../../kernel/src/arch/aarch64/smp/browser_start/owner.rs"]
 mod owner;
 #[path = "../../kernel/src/arch/aarch64/smp/browser_start/v8_snapshot.rs"]
@@ -176,6 +185,10 @@ fn reject_invalid_roots_parents_roles_payloads_and_mappings() {
 }
 
 fn packet() -> Vec<u8> {
+    packet_for(RENDERER)
+}
+
+fn packet_for(args:&[&str]) -> Vec<u8> {
     fn add(p: &mut Vec<u8>, value: u32) {
         p.extend(value.to_le_bytes())
     }
@@ -186,8 +199,8 @@ fn packet() -> Vec<u8> {
     }
     let mut p = vec![0; 8];
     field(&mut p, b"renderer", 1);
-    add(&mut p, 2);
-    for arg in RENDERER {
+    add(&mut p, args.len() as u32);
+    for arg in args {
         field(&mut p, arg.as_bytes(), 1)
     }
     field(&mut p, b"U\0T\0C\0", 2);
@@ -201,6 +214,8 @@ fn packet() -> Vec<u8> {
 
 #[test]
 fn fork_pickle_has_exact_process_argv_and_global_keys() {
+    #[cfg(feature="fusion-chromium-internet")]
+    assert!(owner::roles::check_fork_packet(&packet_for(&[EXE,"--type=renderer","--extension-process"]),&mut [0;4096]).is_err());
     let p = packet();
     owner::roles::check_fork_packet(&p, &mut [0; 4096]).unwrap();
     for i in 0..p.len() {
@@ -340,7 +355,7 @@ fn fork_handoff_pins_generations_and_delivers_only_the_renderers_real_pid() {
     bad.files[1] = 11;
     assert!(ipc.check_renderer(&bad).is_err());
     ipc.install_renderer(&plan).unwrap();
-    ipc.abort_renderer();
+    ipc.abort_renderer(plan.pid);
     ipc.select(4);
     assert!(!(0..256).any(|fd| ipc.exists(fd)));
     ipc.select(1);
@@ -410,11 +425,83 @@ fn fork_handoff_pins_generations_and_delivers_only_the_renderers_real_pid() {
     ipc.select(4);
     assert_eq!(ipc.read(10, &mut packet, 4).unwrap(), 4);
     assert_eq!(packet[..4], real_pid);
+    #[cfg(feature = "fusion-chromium-internet")]
+    {
+        // Reuse the guest descriptor numbers, with new underlying pipes.
+        // The second renderer must not gain access to the first handshake.
+        ipc.select(1);
+        ipc.shut(11, None).unwrap();
+        ipc.select(0);
+        ipc.shut(12, None).unwrap();
+        ipc.pair(12, 13, true, false).unwrap();
+        ipc.passcred(12, true).unwrap();
+        ipc.inspect_fork(10, &cmsg, &p)
+            .unwrap()
+            .enqueue(0x502)
+            .unwrap();
+        ipc.shut(13, None).unwrap();
+        ipc.select(1);
+        ipc.receive_fork_packet(&mut packet, 4096).unwrap();
+        ipc.pair(10, 11, false, false).unwrap();
+        let mut next = message;
+        put(&mut next, 3, 4);
+        let second = zygote.exec_plan(ROOT, &next, 0x502).unwrap();
+        assert_ne!(second.pid, plan.pid);
+        ipc.install_renderer(&second).unwrap();
+        ipc.shut(64, None).unwrap();
+        ipc.select(4);
+        assert!(ipc.write(64, b"old").is_err());
+        ipc.select(5);
+        ipc.write(64, b"new").unwrap();
+        ipc.select(0);
+        assert_eq!(
+            ipc.sender(12).unwrap(),
+            Some([second.pid as u32, 1000, 1000])
+        );
+        assert_eq!(ipc.read(12, &mut packet, 4096), Ok(3));
+        assert_eq!(&packet[..3], b"new");
+    }
     ipc.finish();
     for i in 0..owner::ACTORS.len() {
         ipc.select(i);
         assert!(!(0..256).any(|fd| ipc.exists(fd)));
     }
+}
+
+#[test]
+fn renderer_launch_slots_are_bounded_and_not_replayed() {
+    let (mut parent, mut message) = request(owner::CHILD, 2, RENDERER);
+    let expected = if cfg!(feature = "fusion-chromium-internet") {
+        8
+    } else {
+        1
+    };
+    assert_eq!(owner::ACTORS.len(), 4 + expected);
+    assert!(!owner::renderer(owner::NETWORK));
+    assert!(!owner::renderer(owner::RENDERER + 1));
+    for i in 0..expected {
+        assert!(parent.ready_zygote());
+        let seq = i as u64 + 3;
+        let root = ROOT * (2 + i as u64);
+        put(&mut message, 3, seq);
+        let plan = parent.exec_plan(ROOT, &message, 0x500 + seq).unwrap();
+        assert_eq!(plan.pid, owner::RENDERER + 64 * i as u64);
+        let mut child = parent.exec_registration(&plan, root, 77 + seq).unwrap();
+        child.mark_installed(&plan).unwrap();
+        let mut forked = message;
+        child.fork_reply(&plan, &mut forked).unwrap();
+        let mut reply = message;
+        parent
+            .commit_exec(ROOT, &plan, &mut child, &mut reply)
+            .unwrap();
+        assert_eq!(reply[168..176], plan.pid.to_le_bytes());
+        assert!(parent.direct_child(ROOT, &child, root));
+        assert!(!parent.direct_child(ROOT, &child, root + 4096));
+        assert!(parent.exec_plan(ROOT, &message, 0x600 + seq).is_err());
+    }
+    assert!(!parent.ready_zygote());
+    put(&mut message, 3, 3 + expected as u64);
+    assert!(parent.exec_plan(ROOT, &message, 0x700).is_err());
 }
 
 #[test]
@@ -818,6 +905,21 @@ fn canonical_role_arguments_bind_only_the_signed_image_and_exact_keys() {
         };
         let validate = |args: &[&str]| check(args, Snapshot::Default);
         validate(&args).unwrap();
+        // Only a Fusion renderer may carry Chromium's New Tab Page marker.
+        let mut ntp = args.clone();
+        ntp.push("--ntp-process");
+        assert_eq!(
+            validate(&ntp).is_ok(),
+            role == 2 && cfg!(feature = "fusion-chromium-internet"),
+            "NTP marker for role {role}"
+        );
+        ntp.push("--ntp-process");
+        assert!(validate(&ntp).is_err());
+        for invalid in ["--ntp-process=1", "--ntp-process-extra"] {
+            let mut changed = args.clone();
+            changed.push(invalid);
+            assert!(validate(&changed).is_err());
+        }
         if role == 4 {
             check(&args, Snapshot::Context).unwrap();
         } else {
@@ -836,13 +938,16 @@ fn canonical_role_arguments_bind_only_the_signed_image_and_exact_keys() {
         #[cfg(feature = "fusion-chromium-internet")]
         {
             // Chromium forwards the fixed browser feature lists sorted by name.
-            let launcher = include_str!("../../kernel/src/arch/aarch64/smp/browser_start/process.rs");
+            let launcher =
+                include_str!("../../kernel/src/arch/aarch64/smp/browser_start/process.rs");
             for key in ["--enable-features=", "--disable-features="] {
                 let prefix = format!("b\"{key}");
-                let raw = launcher.lines()
+                let raw = launcher
+                    .lines()
                     .filter_map(|line| line.trim().strip_prefix(&prefix))
                     .find(|line| line.contains("V8"))
-                    .unwrap().trim_end_matches("\",");
+                    .unwrap()
+                    .trim_end_matches("\",");
                 let mut flags = raw.split(',').collect::<Vec<_>>();
                 flags.sort_unstable();
                 let exact = format!("{key}{}", flags.join(","));

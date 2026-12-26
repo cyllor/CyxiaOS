@@ -125,6 +125,7 @@ impl Process<'_> {
         } else {
             crate::network::socket(owner, NativeNetAuthority::InternetClient)
         }
+        .inspect_err(|e| report("V5_NET_FAIL", 1, socket_type, *e as u64))
         .map_err(linux_errno)?;
         let fd = match self.free(3) {
             Ok(fd) => fd,
@@ -191,6 +192,11 @@ impl Process<'_> {
         }
         let was_pending = crate::network::connect_pending(owner, f.pos).map_err(linux_errno)?;
         let result = crate::network::connect(owner, f.pos, ipv4, port);
+        if let Err(e) = result
+            && e != Errno::Again
+        {
+            report("V5_NET_FAIL", 2, port as u64, e as u64);
+        }
         report(
             "V5_INET_CONNECT",
             fd,

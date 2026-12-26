@@ -20,6 +20,8 @@ pub(super) enum State {
     Ready,
     #[cfg(feature = "fusion-chromium-internet")]
     JitFetch,
+    #[cfg(feature = "fusion-chromium-internet")]
+    PairWait(u64),
     Futex(u64, u32, u64),
     Poll(u64, u64, u64, u64),
     Epoll(u64, u64, u64, u64),
@@ -37,6 +39,8 @@ pub(super) enum State {
     Dead,
 }
 pub(super) struct Thread {
+    #[cfg(feature = "fusion-chromium-internet")]
+    pub(super) pair_retry: pair_retry::Retry,
     #[cfg(any(
         feature = "v0303-browser-x11-selftest",
         feature = "v0303-browser-wayland-selftest"
@@ -57,6 +61,8 @@ impl Thread {
             ))]
             ticks: 0,
             saved: user::Context::empty(),
+            #[cfg(feature = "fusion-chromium-internet")]
+            pair_retry: pair_retry::Retry::new(),
             state: State::Unused,
             clear: 0,
             blocked: 0,
@@ -66,17 +72,28 @@ impl Thread {
 }
 // Separate static banks keep aggregate EL1 stack bounded independently
 // of thread capacity. A failed setup cannot reacquire the same bank.
+use core::sync::atomic::{AtomicBool, Ordering};
+const BANK_COUNT: usize = owner::ACTORS.len();
+static USED: [AtomicBool; BANK_COUNT] = [const { AtomicBool::new(false) }; BANK_COUNT];
+static mut BANKS: [[Thread; TASKS]; BANK_COUNT] =
+    [const { [const { Thread::empty() }; TASKS] }; BANK_COUNT];
+
+#[cfg(feature = "fusion-chromium-internet")]
+pub(super) unsafe fn release_all() {
+    for (slot, taken) in USED.iter().enumerate() {
+        // SAFETY: after launch returns all Data owners have been dropped.
+        for thread in unsafe { &mut *core::ptr::addr_of_mut!(BANKS[slot]) } {
+            *thread = Thread::empty();
+        }
+        taken.store(false, Ordering::Release);
+    }
+}
 pub(super) fn acquire(pid: u64) -> Option<&'static mut [Thread; TASKS]> {
-    use core::sync::atomic::{AtomicBool, Ordering};
-    const BANK_COUNT: usize = owner::ACTORS.len();
-    static USED: [AtomicBool; BANK_COUNT] = [const { AtomicBool::new(false) }; BANK_COUNT];
-    static mut BANKS: [[Thread; TASKS]; BANK_COUNT] =
-        [const { [const { Thread::empty() }; TASKS] }; BANK_COUNT];
     let slot = owner::ACTORS.iter().position(|&actor| actor == pid)?;
     if USED[slot].swap(true, Ordering::AcqRel) {
         return None;
     }
-    // SAFETY: once-only token for a disjoint bank. No other references.
+    // SAFETY: session-exclusive token for a disjoint bank. No other references.
     Some(unsafe { &mut *core::ptr::addr_of_mut!(BANKS[slot]) })
 }
 impl Process<'_> {
@@ -290,6 +307,21 @@ impl Process<'_> {
                 } else {
                     target.regs[0] = (-9i64) as u64;
                 }
+                self.p.threads[i].state = State::Ready;
+            }
+            #[cfg(feature = "fusion-chromium-internet")]
+            if let State::PairWait(end) = state {
+                if timer::ticks() < end {
+                    continue;
+                }
+                // Registers were left intact on park. Re-execute SVC, including
+                // all output buffer, identity, quota and admission checks.
+                let retry = if i == self.p.current {
+                    &mut *ctx
+                } else {
+                    &mut self.p.threads[i].saved
+                };
+                retry.pc -= 4;
                 self.p.threads[i].state = State::Ready;
             }
             #[cfg(feature = "fusion-chromium-internet")]

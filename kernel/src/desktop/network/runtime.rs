@@ -74,6 +74,9 @@ struct RuntimePort {
     physical: Option<VirtioPort<'static, Board>>,
 }
 impl Port for RuntimePort {
+    #[cfg(feature = "fusion-e1000e")]
+    const BRIDGED_DHCP: bool = true;
+
     fn send(&mut self, frame: &[u8]) -> Result<(), device::Error> {
         self.physical
             .as_mut()

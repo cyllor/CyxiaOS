@@ -10,10 +10,13 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class WaylandRoles(unittest.TestCase):
-    def test_launch_and_fork_preflight(self):
+    def build_posix(self, fusion):
+        # The small Wayland fixture has only three pipe holders. Fusion
+        # links the COSMIC process table, including the extra renderer slots.
+        features = "linux-elf," + ("fusion-chromium-internet" if fusion else "browser-wayland-session")
         build = subprocess.run([
             os.environ.get("CARGO", "cargo"), "build", "--locked", "--offline",
-            "--lib", "-p", "cyxia-posix", "--features", "linux-elf,browser-wayland-session",
+            "--lib", "-p", "cyxia-posix", "--features", features,
             "--config", 'profile.dev.panic="unwind"', "--message-format=json",
         ], cwd=ROOT, capture_output=True, text=True, timeout=180)
         self.assertEqual(build.returncode, 0, build.stderr)
@@ -21,9 +24,13 @@ class WaylandRoles(unittest.TestCase):
                        if row.get("target", {}).get("name") == "cyxia_posix"
                        for f in row.get("filenames", ()) if f.endswith(".rlib"))
         deps = library.parent if library.parent.name == "deps" else library.parent / "deps"
+        return library, deps
+
+    def test_launch_and_fork_preflight(self):
         with tempfile.TemporaryDirectory(prefix="cyx-wl-roles-") as temporary:
             binary = Path(temporary) / "roles"
             for fusion in (False, True):
+                library, deps = self.build_posix(fusion)
                 extra = ["--cfg", 'feature="fusion-chromium-internet"'] if fusion else []
                 subprocess.run([
                     os.environ.get("RUSTC", "rustc"), "--edition=2024", "--test",

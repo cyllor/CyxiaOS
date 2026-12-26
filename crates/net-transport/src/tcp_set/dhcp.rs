@@ -42,7 +42,15 @@ impl<P: Port, const N: usize> TcpSet<'_, P, N> {
     pub(super) fn start_dhcp(&mut self, now_ms: u64) {
         let mut socket = DhcpSocket::new();
         socket.set_retry_config(retry_config());
-        socket.set_max_lease_duration(Some(Duration::from_secs(DHCP_MAX_LEASE_SECS)));
+        // The short reference-board cap forces premature renewals on LANs.
+        // smoltcp applies the smaller of this limit and the actual ACK lease.
+        // A NAK, a shorter lease, or a disconnect still revokes the address.
+        let cap = if P::BRIDGED_DHCP {
+            24 * 60 * 60
+        } else {
+            DHCP_MAX_LEASE_SECS
+        };
+        socket.set_max_lease_duration(Some(Duration::from_secs(cap)));
         self.dhcp.handle = Some(self.sockets.add(socket));
         self.dhcp.state = DhcpState::Pending;
         self.dhcp.deadline_ms = now_ms.saturating_add(DHCP_ACQUIRE_DEADLINE_MS);

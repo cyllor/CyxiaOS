@@ -19,6 +19,11 @@ pub enum Error {
 /// Serialized owner of an Ethernet device. Success from send means queued,
 /// never that the peer received it. No host socket or protocol proxy is used.
 pub trait Port {
+    /// Physical bridges may follow the LAN lease instead of the short
+    /// reference-board test cycle. The server still controls expiry.
+    #[cfg(feature = "dhcpv4")]
+    const BRIDGED_DHCP: bool = false;
+
     /// Read-only scalar forwarding, with no scheduler or device effect.
     fn diagnostic_stage(&self, _stage: u64) {}
     fn send(&mut self, frame: &[u8]) -> Result<(), Error>;

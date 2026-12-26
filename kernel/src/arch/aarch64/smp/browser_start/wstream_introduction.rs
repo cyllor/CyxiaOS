@@ -9,6 +9,8 @@ use cyxia_posix::unix::Introduction;
 const BYTES: u32 = 128 << 10;
 type Name = [u8; 16];
 
+const RENDERERS: usize = owner::ACTORS.len() - 4;
+const LINKS: usize = 4;
 const RENDERER_GPU: usize = 0;
 const RENDERER_NETWORK: usize = 1;
 const RENDERER_COMPOSITOR: usize = 2;
@@ -44,23 +46,23 @@ struct Link {
 // Browser records the node/link bindings. A receiving child records only
 // its own accepted (guest descriptor, generation-qualified endpoint).
 pub(in super::super) struct Introductions {
-    nodes: [Option<Node>; 3],
-    referral_channel: Option<u64>,
-    referred: Option<Node>,
-    links: [Option<Link>; 4],
+    nodes: [Option<Node>; 2 + RENDERERS],
+    referral_channel: [Option<u64>; RENDERERS],
+    referred: [Option<Node>; RENDERERS],
+    links: [Option<Link>; LINKS * RENDERERS],
     // The renderer can receive both sides of its compositor link plus
     // the two GPU endpoints and the network endpoint.
-    local: [Option<(usize, u64)>; 5],
+    local: [Option<(usize, u64)>; 5 * RENDERERS],
 }
 
 impl Introductions {
     pub(in super::super) const fn new() -> Self {
         Self {
-            nodes: [None; 3],
-            referral_channel: None,
-            referred: None,
-            links: [None; 4],
-            local: [None; 5],
+            nodes: [None; 2 + RENDERERS],
+            referral_channel: [None; RENDERERS],
+            referred: [None; RENDERERS],
+            links: [None; LINKS * RENDERERS],
+            local: [None; 5 * RENDERERS],
         }
     }
 
@@ -71,16 +73,19 @@ impl Introductions {
 
     pub(super) fn note_broker(&mut self, actor: u32, raw: u64, bytes: &[u8]) {
         if cfg!(feature = "v0303-browser-wayland-chrome-selftest")
-            && u64::from(actor) == owner::RENDERER
-            && self.referral_channel.is_none()
+            && let Some(index) = owner::renderer_slot(actor.into())
+            && self.referral_channel[index].is_none()
             && refer_non_broker(bytes)
         {
-            self.referral_channel = Some(raw);
+            self.referral_channel[index] = Some(raw);
         }
     }
 
     pub(super) fn reserved(&self, memory: u64) -> bool {
-        self.referred.is_some_and(|node| node.memory == memory)
+        self.referred
+            .iter()
+            .flatten()
+            .any(|node| node.memory == memory)
             || self.links.iter().flatten().any(|l| l.memory == memory)
             || self.nodes.iter().flatten().any(|n| n.memory == memory)
     }
@@ -97,13 +102,15 @@ impl Introductions {
 }
 
 fn role_pair(a: u32, b: u32) -> Option<usize> {
-    match (u64::from(a), u64::from(b)) {
-        (owner::RENDERER, owner::GRAPHICS) | (owner::GRAPHICS, owner::RENDERER) => {
-            Some(RENDERER_GPU)
-        }
-        (owner::RENDERER, owner::NETWORK) | (owner::NETWORK, owner::RENDERER) => {
-            Some(RENDERER_NETWORK)
-        }
+    let (renderer, service) = if owner::renderer(a.into()) {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let index = owner::renderer_slot(renderer.into())?;
+    match u64::from(service) {
+        owner::GRAPHICS => Some(index * LINKS + RENDERER_GPU),
+        owner::NETWORK => Some(index * LINKS + RENDERER_NETWORK),
         _ => None,
     }
 }
@@ -275,7 +282,7 @@ impl Process<'_> {
             Err(Errno::Again) => return Err(-11),
             Err(_) => return Ok(None),
         };
-        if actor == peer && u64::from(actor) == owner::RENDERER {
+        if actor == peer && owner::renderer(actor.into()) {
             // Same-process transports need byte I/O only. No onward rights.
             return Ok(None);
         }
@@ -301,7 +308,9 @@ impl Process<'_> {
             || intro.reserved(memory)
             || intro
                 .referred
-                .is_some_and(|n| n.name == name || n.channel == channel.raw())
+                .iter()
+                .flatten()
+                .any(|n| n.name == name || n.channel == channel.raw())
             || intro.nodes.iter().flatten().any(|n| {
                 n.actor == actor
                     || n.channel == channel.raw()
@@ -336,16 +345,22 @@ impl Process<'_> {
             .nodes
             .iter()
             .flatten()
-            .chain(intro.referred.iter())
+            .chain(intro.referred.iter().flatten())
             .find(|n| n.actor == actor && n.channel == channel.raw())
             .ok_or(-13i64)?;
-        let referred = |node: &Node| intro.referred.is_some_and(|n| n.channel == node.channel);
+        let referred = |node: &Node| {
+            intro
+                .referred
+                .iter()
+                .flatten()
+                .any(|n| n.channel == node.channel)
+        };
         let (name, side, guid) = invitation(bytes, referred(source)).ok_or(-13i64)?;
         let target = intro
             .nodes
             .iter()
             .flatten()
-            .chain(intro.referred.iter())
+            .chain(intro.referred.iter().flatten())
             .find(|n| n.name == name && n.broker == source.broker)
             .ok_or(-13i64)?;
         let peer = target.actor;
@@ -362,12 +377,13 @@ impl Process<'_> {
             return Err(-13);
         }
         let slot = if referred(source) || referred(target) {
-            if normal != RENDERER_GPU
-                || !intro.links[RENDERER_COMPOSITOR].is_some_and(|link| link.sides == 3)
+            let base = normal - normal % LINKS;
+            if normal % LINKS != RENDERER_GPU
+                || !intro.links[base + RENDERER_COMPOSITOR].is_some_and(|link| link.sides == 3)
             {
                 return Err(-13);
             }
-            COMPOSITOR_GPU
+            base + COMPOSITOR_GPU
         } else {
             normal
         };
@@ -391,10 +407,11 @@ impl Process<'_> {
         &mut self,
         pool: &mut UnixSockets,
         channel: Handle,
+        actor: u32,
         bytes: &[u8],
         fds: &[i32],
     ) -> Result<u64> {
-        let actor = owner::RENDERER as u32;
+        let index = owner::renderer_slot(actor.into()).ok_or(-13i64)?;
         let intro = &self.p.introductions;
         let source = *intro
             .nodes
@@ -409,14 +426,20 @@ impl Process<'_> {
         }
         match *fds {
             [extra, socket, memory] => {
-                if intro.referral_channel != Some(channel.raw())
-                    || intro.referred.is_some()
+                if intro.referral_channel[index] != Some(channel.raw())
+                    || intro.referred[index].is_some()
                     || self.broker_peer(pool, channel) != Some(actor)
                 {
                     return Err(-13);
                 }
                 let (name, guid) = referred_node(bytes, source).ok_or(-13i64)?;
-                if intro.nodes.iter().flatten().any(|n| n.name == name) {
+                if intro
+                    .nodes
+                    .iter()
+                    .chain(&intro.referred)
+                    .flatten()
+                    .any(|n| n.name == name)
+                {
                     return Err(-13);
                 }
                 let file = self.get(extra as u64)?;
@@ -443,17 +466,17 @@ impl Process<'_> {
                     LinkRequest {
                         actor,
                         peer: actor,
-                        slot: RENDERER_COMPOSITOR,
+                        slot: index * LINKS + RENDERER_COMPOSITOR,
                         side: 1,
                         guid,
                         broker_memory: Some((file.pos as i32, handle)),
                     },
                 )?;
-                self.p.introductions.referred = Some(node);
+                self.p.introductions.referred[index] = Some(node);
                 Ok(n)
             }
             [socket, memory] => {
-                let node = intro.referred.ok_or(-13i64)?;
+                let node = intro.referred[index].ok_or(-13i64)?;
                 if source.channel != channel.raw()
                     || self.broker_peer(pool, Handle::from_raw(node.channel)) != Some(actor)
                 {
@@ -468,7 +491,7 @@ impl Process<'_> {
                     LinkRequest {
                         actor,
                         peer: actor,
-                        slot: RENDERER_COMPOSITOR,
+                        slot: index * LINKS + RENDERER_COMPOSITOR,
                         side: 0,
                         guid,
                         broker_memory: None,
@@ -539,7 +562,7 @@ impl Process<'_> {
             memory,
             description,
         };
-        if slot == RENDERER_COMPOSITOR {
+        if slot % LINKS == RENDERER_COMPOSITOR {
             pool.check_local_introduction(grant)
         } else {
             pool.check_introduction(grant)
@@ -594,7 +617,7 @@ impl Process<'_> {
         };
         // No other actor can run between validation and publication under
         // this pool borrow. Only the distinct launch queue has changed.
-        if slot == RENDERER_COMPOSITOR {
+        if slot % LINKS == RENDERER_COMPOSITOR {
             pool.offer_local_introduction(grant)
         } else {
             pool.offer_introduction(grant)

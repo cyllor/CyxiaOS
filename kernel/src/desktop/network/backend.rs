@@ -9,11 +9,12 @@ use cyxia_posix::{
     },
 };
 
-pub const SLOTS: usize = 32;
+// Parallel HTTPS requests and closing sockets share the same bounded pool.
+pub const SLOTS: usize = cyxia_posix::inet::MAX_INET_ENDPOINTS;
 const LISTENERS: usize = 4;
 const BACKLOG: usize = 4;
 const LISTENER_BASE: u32 = 0x100;
-const ACTIVE_LIMIT: usize = 28;
+const ACTIVE_LIMIT: usize = SLOTS - LISTENERS;
 const PENDING_LIMIT: usize = 8;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
