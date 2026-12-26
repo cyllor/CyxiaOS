@@ -924,7 +924,12 @@ class NativeSecurityWiring(unittest.TestCase):
                         adapter.index("binding.dispatch_aarch64("))
         self.assertLess(adapter.index("services.permits(&caller, operation, first)"),
                         adapter.index("services.dispatch(&caller, call, policy)"))
-        self.assertIn("captured | CAPTURED", signed)
+        capture = signed.split("fn verify_captured_role(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("let tag = CAPTURED;", capture)
+        self.assertIn("matches!(kind, 8 | 9)", capture)
+        self.assertIn("!valid_role_root(captured)", capture)
+        self.assertRegex(capture, r"kind\s*};")
+        self.assertRegex(capture, r"compare_exchange\(\s*captured,\s*captured \| tag,\s*Ordering::AcqRel")
         self.assertNotIn("trapped_ttbr0()", adapter)
         quantum = signed.split("fn run_quantum(", 1)[1].split("fn run_tasks(", 1)[0]
         self.assertLess(quantum.index("registered_role_binding(index, member, ttbr0)"),
@@ -932,15 +937,19 @@ class NativeSecurityWiring(unittest.TestCase):
         self.assertLess(quantum.index("if !claim_role_entry(ttbr0)"),
                         quantum.index("user::enter_pinned_until_retired("))
         consume = signed.split("fn take_role_capture(", 1)[1].split("fn verify_captured_role(", 1)[0]
-        self.assertLess(consume.index("compare_exchange(ttbr0 | CAPTURED, 0, Ordering::AcqRel"),
-                        consume.index("capture & !CAPTURED"))
+        self.assertIn("let (entry, tag) = (&ACTIVE_ROLE_TTBR0, CAPTURED)", consume)
+        self.assertIn("!matches!(kind, 8 | 9) || !valid_role_root(ttbr0)", consume)
+        self.assertIn("(entry, kind)", consume)
+        self.assertLess(consume.index("compare_exchange(ttbr0 | tag, 0, Ordering::AcqRel"),
+                        consume.index("capture & !tag"))
         checked = quantum.index("let captured_ttbr0 = take_role_capture(ttbr0, task.context.kind).ok_or(Error::Denied)?")
         self.assertLess(quantum.index("user::enter_pinned_until_retired("), checked)
         self.assertLess(checked, quantum.index("execution.handle_return(&mut task.context)"))
         self.assertLess(quantum.index("execution.handle_return(&mut task.context)"),
                         quantum.index("Return::Syscall => {"))
         returned = quantum.split("Return::Syscall => {", 1)[1]
-        self.assertIn("task.syscall(binding, index, member, services, captured_ttbr0, policy)", returned)
+        self.assertRegex(returned, r"task\.syscall\(\s*binding, Some\(current_binding\), index, member, "
+                                   r"services, captured_ttbr0, policy,?\s*\)")
         self.assertLess(returned.index("registered_role_binding(index, member, captured_ttbr0)"),
                         returned.index("let number = task.context.regs[8]"))
         self.assertLess(returned.index("current_binding != binding"),
