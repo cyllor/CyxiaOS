@@ -12,8 +12,8 @@ const DESKTOP_CHROME: bool = cfg!(all(
     feature = "cosmic-session"
 ));
 // A live resize keeps old surfaces until the compositor releases them.
-pub const BACKING_PAGES: usize = if cfg!(feature = "fusion-display-48m") {
-    12_288
+pub const BACKING_PAGES: usize = if cfg!(feature = "fusion-display-64m") {
+    16_384
 } else if DESKTOP_CHROME {
     8192
 } else {
@@ -785,7 +785,7 @@ mod tests {
         b.add_seals(h, SEAL_SEAL).unwrap();
         assert_eq!(b.add_seals(h, 0), Err(Errno::Perm));
     }
-    #[cfg(feature = "fusion-display-48m")]
+    #[cfg(feature = "fusion-display-64m")]
     #[test]
     fn fusion_resize_keeps_old_surfaces_until_release() {
         let mut b = Backings::new();

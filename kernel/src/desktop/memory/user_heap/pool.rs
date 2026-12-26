@@ -35,7 +35,15 @@ use cyxia_kernel_core::frames::{
 };
 use cyxia_posix::Errno;
 
-pub const PAGES: usize = if cfg!(feature = "v0303-desktop-chrome-selftest") { 49152 } else { 65536 };
+pub const PAGES: usize = if cfg!(feature = "fusion-chromium-internet") {
+    // Keep the browser medium fixed. Split the released 64 MiB evenly
+    // between shared surfaces and the renderer's private range.
+    32_768
+} else if cfg!(feature = "v0303-desktop-chrome-selftest") {
+    49_152
+} else {
+    65_536
+};
 pub const BYTES: u64 = PAGES as u64 * 4096;
 static mut METADATA: [FrameMeta; PAGES] = [FrameMeta::EMPTY; PAGES];
 // Derived availability only; never replaces the authoritative pool or ledger.

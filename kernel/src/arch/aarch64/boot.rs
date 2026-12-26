@@ -161,8 +161,13 @@ fn primary_services(info: BootInfo) -> ! {
             Ok(()) => {
                 #[cfg(feature = "v0303-browser-x11-selftest")]
                 log(b"USER_HEAP_RESERVED 24MiB BOOTSTRAP\n");
-                #[cfg(feature = "v0303-desktop-chrome-selftest")]
+                #[cfg(all(
+                    feature = "v0303-desktop-chrome-selftest",
+                    not(feature = "fusion-chromium-internet")
+                ))]
                 log(b"USER_HEAP_RESERVED 192MiB BOOTSTRAP\n");
+                #[cfg(feature = "fusion-chromium-internet")]
+                log(b"USER_HEAP_RESERVED 128MiB BOOTSTRAP\n");
                 #[cfg(all(
                     feature = "v0303-browser-wayland-selftest",
                     not(feature = "v0303-desktop-chrome-selftest")
@@ -203,7 +208,7 @@ fn primary_services(info: BootInfo) -> ! {
         #[cfg(feature = "ported")]
         match shared_memory::init(&mut info) {
             Ok(()) => match cyxia_posix::shared_memory::BACKING_PAGES {
-                12_288 => log(b"SHARED_MEMORY_RESERVED 48MiB BOOTSTRAP\n"),
+                16_384 => log(b"SHARED_MEMORY_RESERVED 64MiB BOOTSTRAP\n"),
                 8192 => log(b"SHARED_MEMORY_RESERVED 32MiB BOOTSTRAP\n"),
                 4096 => log(b"SHARED_MEMORY_RESERVED 16MiB BOOTSTRAP\n"),
                 _ => log(b"SHARED_MEMORY_RESERVED BOOTSTRAP\n"),

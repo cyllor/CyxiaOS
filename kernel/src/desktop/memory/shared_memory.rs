@@ -17,7 +17,7 @@ use cyxia_posix::{
 pub const RESERVED_BYTES: u64 = (PAGES * PAGE_SIZE) as u64;
 #[cfg(feature = "v0303-browser-wayland-selftest")]
 pub const DISPLAY_END: u64 = if cfg!(feature = "fusion-chromium-internet") {
-    cyxia_platform_virt::RAM_BASE + 0x3300_0000
+    cyxia_platform_virt::RAM_BASE + 0x3000_0000
 } else if cfg!(feature = "v0303-desktop-chrome-selftest") {
     cyxia_platform_virt::RAM_BASE + 0x3200_0000
 } else {
@@ -26,7 +26,7 @@ pub const DISPLAY_END: u64 = if cfg!(feature = "fusion-chromium-internet") {
 #[cfg(feature = "v0303-browser-wayland-selftest")]
 const _: () = {
     let mib = if cfg!(feature = "fusion-chromium-internet") {
-        48
+        64
     } else if cfg!(feature = "v0303-desktop-chrome-selftest") {
         32
     } else {

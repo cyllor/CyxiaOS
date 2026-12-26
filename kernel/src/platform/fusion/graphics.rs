@@ -26,6 +26,11 @@ pub fn trace(line: &[u8]) -> bool {
             b"V5_TRAP".as_slice(),
             b"V5_SIGNAL",
             b"V5_FAULT",
+            b"V5_PAGE_ERR",
+            b"V5_PEAK_",
+            b"V5_VM_FAIL",
+            b"V5_STREAM_ERRNO",
+            b"V5_RESOURCE_ERR",
             b"V5_FAILED_BY",
             b"V5_SESSION_END",
             b"V5_ARG_REFUSED",
@@ -95,9 +100,11 @@ mod overlay {
     use super::*;
     // CPU0 foreground, same ownership as the USB and GOP drivers.
     static SHOWN: AtomicBool = AtomicBool::new(false);
-    const HEIGHT: usize = 28 + 8 * 24;
+    const LINES: usize = 14;
+    const HEIGHT: usize = 28 + LINES * 24;
+    const _: () = assert!(HEIGHT + 40 <= cyxia_driver_virtio::gpu::HEIGHT);
     static mut BACK: [u32; WIDTH * HEIGHT] = [0; WIDTH * HEIGHT];
-    static mut NOTES: [[u8; 96]; 8] = [[0; 96]; 8];
+    static mut NOTES: [[u8; 96]; LINES] = [[0; 96]; LINES];
     static ROWS: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
     static VISIBLE_ROWS: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
@@ -109,11 +116,11 @@ mod overlay {
         if row == notes.len() {
             notes.rotate_left(1);
         }
-        let dst = &mut notes[row.min(7)];
+        let dst = &mut notes[row.min(LINES - 1)];
         dst.fill(0);
         let n = line.len().min(dst.len());
         dst[..n].copy_from_slice(&line[..n]);
-        ROWS.store((row + 1).min(8), Relaxed);
+        ROWS.store((row + 1).min(LINES), Relaxed);
     }
 
     pub(super) fn save_row(y: usize, x: usize, src: &[u32]) -> bool {

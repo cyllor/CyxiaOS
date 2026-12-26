@@ -33,6 +33,8 @@ python3 -B tools/fusion_cosmic.py --fixture "$FIXTURE" --bridge-en0 \
     artifacts/CyxiaOS-COSMIC-Net.vmwarevm
 ```
 
+联网测试版为桌面堆预留 128 MiB，为共享图形缓冲区预留 64 MiB，渲染进程的私有内存约为 120 MiB。浏览器镜像位置保持不变。用普通窗口加载首页后，手动最大化并还原，检查页面能否滚动和输入。若浏览器退出，按 F8 查看最近的错误。`V5_RESIZE_ERR` 记录进程、请求字节数和错误号，`V5_PRIVATE_FULL` 记录进程、私有页数和驻留页数。
+
 联网版仍限一个渲染进程。Fusion 中从地址栏导航可能出现网页无响应。标题显示不代表页面已完成渲染。浏览器退出后请冷启动再试。
 
 ### 运行边界

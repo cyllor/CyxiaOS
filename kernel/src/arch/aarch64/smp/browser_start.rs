@@ -155,7 +155,7 @@ pub(super) fn run(
         use core::sync::atomic::{AtomicBool, Ordering};
         static USED: AtomicBool = AtomicBool::new(false);
         if USED.swap(true, Ordering::AcqRel) {
-            crate::log(b"Chromium test finished. Cold boot to start a new session.");
+            // Retain the original diagnostic even on repeated launch clicks.
             return;
         }
     }
