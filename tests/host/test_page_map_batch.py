@@ -218,6 +218,7 @@ pub fn run(owner: u64, physical: u64, pages: u64, old: u64, new: u64) -> u64 {
         helper = ROOT / "crates/arch-x86_64/src/code_permissions.rs"
     files['code-permissions.rs'] = helper.read_text()
     files['user-layout.rs'] = (ROOT / 'crates/contracts/src/user_layout.rs').read_text()
+    files['page_slots.rs'] = (ROOT / 'crates/posix/src/page_slots.rs').read_text()
     files['vm.rs'] = (ROOT / 'crates/posix/src/vm.rs').read_text()
     # The fixture loads vm.rs through #[path], which resolves its child here.
     files['free_ranges.rs'] = (ROOT / 'crates/posix/src/vm/free_ranges.rs').read_text()
@@ -264,6 +265,7 @@ pub struct PhysAddr(pub u64);
 pub mod usermem;
 #[path = "user-layout.rs"]
 pub mod user_layout;
+mod page_slots;
 #[path = "vm.rs"]
 pub mod vm;
 #[path = "shared-metadata.rs"]

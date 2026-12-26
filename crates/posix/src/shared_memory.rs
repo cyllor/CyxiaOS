@@ -2,6 +2,7 @@
 //! belong to the kernel. An OFD (including SCM in-flight references) and each
 //! mapping independently keep a backing alive.
 use crate::Errno;
+use crate::page_slots::{BITS, PageSlots};
 
 pub const PAGE_SIZE: usize = 4096;
 pub const PAGES: usize = 4096;
@@ -131,7 +132,7 @@ pub struct Backings {
     objects: [Object; OBJECTS],
     #[cfg(feature = "fusion-chromium-internet")]
     blocks: blocks::Blocks,
-    used: [bool; BACKING_PAGES],
+    used: PageSlots<{ BACKING_PAGES.div_ceil(BITS) }>,
     pages: usize,
     page_limit: usize,
     object_limit: usize,
@@ -150,7 +151,7 @@ impl Backings {
                 objects: [const { Object::EMPTY }; OBJECTS],
                 #[cfg(feature = "fusion-chromium-internet")]
                 blocks: blocks::Blocks::new(),
-                used: [false; BACKING_PAGES],
+                used: PageSlots::new(),
                 pages: 0,
                 page_limit: BACKING_PAGES,
                 object_limit: OBJECTS,
@@ -322,30 +323,14 @@ impl Backings {
         let old = self.objects[i].size.div_ceil(PAGE_SIZE);
         let new = size.div_ceil(PAGE_SIZE);
         if new > old {
-            for slot in 0..self.page_limit {
-                if !self.used[slot] {
-                    batch.slots[batch.count] = slot as u16;
-                    batch.count += 1;
-                    if batch.count == new - old {
-                        break;
-                    }
-                }
-            }
-            if batch.count != new - old {
-                batch.count = 0;
-                return Err(Errno::Nomem);
-            }
-            let slots = &batch.slots[..batch.count];
+            let slots = &mut batch.slots[..new - old];
+            self.used.select(self.page_limit, slots)?;
             #[cfg(feature = "fusion-chromium-internet")]
-            if let Err(e) = self.blocks.append(&mut self.objects[i].slots, old, slots) {
-                batch.count = 0;
-                return Err(e);
-            }
+            self.blocks.append(&mut self.objects[i].slots, old, slots)?;
             #[cfg(not(feature = "fusion-chromium-internet"))]
             self.objects[i].slots[old..new].copy_from_slice(slots);
-            for slot in batch.iter() {
-                self.used[slot] = true;
-            }
+            self.used.commit(slots);
+            batch.count = new - old;
             self.pages += new - old;
         } else if new < old {
             self.take_pages(i, new, old, batch);
@@ -364,9 +349,7 @@ impl Backings {
             out.copy_from_slice(&slots[first..end]);
             slots[first..end].fill(NONE);
         }
-        for slot in batch.iter() {
-            self.used[slot] = false;
-        }
+        self.used.release(out);
         self.pages -= batch.count;
     }
     pub fn page(&self, handle: u64, index: usize) -> Result<usize, Errno> {
@@ -619,6 +602,35 @@ impl Maps {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn partial_boot_word_and_reopened_holes_preserve_lowest_slot_order() {
+        let mut pool = Backings::new();
+        pool.set_boot_limits(131, 3).unwrap();
+        let mut batch = Batch::new();
+        let a = pool.create(false).unwrap();
+        let b = pool.create(false).unwrap();
+        let c = pool.create(false).unwrap();
+        pool.resize(a, 64 * PAGE_SIZE, &mut batch).unwrap();
+        pool.resize(b, 65 * PAGE_SIZE, &mut batch).unwrap();
+        pool.resize(c, 2 * PAGE_SIZE, &mut batch).unwrap();
+        assert!(batch.iter().eq([129, 130]));
+        pool.resize(a, 62 * PAGE_SIZE, &mut batch).unwrap();
+        pool.resize(b, 63 * PAGE_SIZE, &mut batch).unwrap();
+        assert_eq!(pool.resize(c, 7 * PAGE_SIZE, &mut batch), Err(Errno::Nomem));
+        assert_eq!(batch.count(), 0);
+        assert_eq!(pool.free_pages(), 4);
+        pool.resize(c, 6 * PAGE_SIZE, &mut batch).unwrap();
+        assert!(batch.iter().eq([62, 63, 127, 128]));
+        assert_eq!(pool.page(c, 0), Ok(129));
+        assert_eq!(pool.page(c, 1), Ok(130));
+        assert_eq!(pool.free_pages(), 0);
+        for handle in [c, a, b] {
+            assert!(pool.close_description(handle, &mut batch).unwrap());
+        }
+        let h = pool.create(false).unwrap();
+        pool.resize(h, 131 * PAGE_SIZE, &mut batch).unwrap();
+        assert!(batch.iter().eq(0..131));
+    }
     #[test]
     fn write_seal_without_mappings_is_supported_and_errors_are_atomic() {
         let mut backing = Backings::new();

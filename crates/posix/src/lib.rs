@@ -16,6 +16,7 @@ pub mod devfd;
 mod directory;
 mod links;
 pub mod open_description;
+mod page_slots;
 pub mod shared_memory;
 use open_description::Handle;
 pub use open_description::{OpenDescriptions, Released};
